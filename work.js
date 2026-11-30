@@ -440,8 +440,8 @@ function wSchedule() {
     const day = ym + "-" + pad(n);
     const booked = T("work_days").filter(w=>w.day===day);
     const tentative = tentativeRows().filter(w=>w.day===day);
-    const title = booked.map(w=>'✓ '+wplace(w).name+(w.note ? ' · '+w.note : '')).concat(tentative.map(w=>'◌ '+w.name+(w.note ? ' · '+w.note : '')));
-    grid += '<button class="work-schedule-day" data-a="' + (_acts.push(()=>wgo("scheduleDay",{ym,day})) - 1) + '"><strong>'+n+'</strong>'+title.map(x=>'<small>'+esc(x.slice(0,28))+'</small>').join('')+'</button>';
+    const title = booked.map(w=>({company:'✓ '+wplace(w).name,note:w.note})).concat(tentative.map(w=>({company:'◌ '+w.name,note:w.note})));
+    grid += '<button class="work-schedule-day" data-a="' + (_acts.push(()=>wgo("scheduleDay",{ym,day})) - 1) + '"><strong>'+n+'</strong>'+title.map(x=>'<small>'+esc(x.company)+'</small>'+(x.note?'<small class="work-schedule-note">'+esc(x.note)+'</small>':'')).join('')+'</button>';
   }
   grid += '</div>';
   W('<div class="title">🗓 ГРАФИК РАБОТЫ</div><div class="r2">'+
