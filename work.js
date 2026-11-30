@@ -396,9 +396,7 @@ function wMain() {
   const ym = today().slice(0, 7), unp = unpaidRows(), pend = pendingTransfers(), fill = workPending();
   let h = `<div class="pre">${esc(reportText(ym))}</div>`;
   if (unp.length) h += `<div class="dim" style="white-space:pre-line">${esc(unpaidLine(unp, ym))}</div>`;
-  h += `<div class="r2 ic">${B("💰", payStart)}${B("📝", () => wgo("shifts"))}${B("📊", () => wgo("rmenu"))}</div>`;
-  h += B("⚙️ СТАВКИ КОМПАНИЙ",()=>choose("КОМПАНИЯ",places().map(p=>[placeLabel(p),()=>{closeTop();editCompanyRate(p);}])));
-  h += B("🗓 ГРАФИК РАБОТЫ", () => wgo("schedule", {ym: today().slice(0, 7)}));
+  h += `<div class="work-main-menu">${B("💰", payStart)}${B("📝", () => wgo("shifts"))}${B("📊", () => wgo("rmenu"))}${B("⚙️",()=>choose("КОМПАНИЯ",places().map(p=>[placeLabel(p),()=>{closeTop();editCompanyRate(p);}])))}${B("🗓", () => wgo("schedule", {ym: today().slice(0, 7)}))}</div>`;
   if (fill.length) h += B(`✍ ДОЗАПОЛНИТЬ: ${fill.length}`, () => shiftChain(fill[0].id));
   if (pend.length) {
     h += `<div class="sec">ПЕРЕВЕДИ</div>`;
