@@ -132,11 +132,11 @@ function renderPlan() {
     const hours = Array.from({length: 24}, (_, h) => h ? `<span style="top:${h * PHH}px">${pad(h)}:00</span>` : "").join("");
     const cols = days.map(d => {
       // маленькое дело — поверх большого: сначала длинные, каждое следующее, если пересекается, сдвигается вправо и ложится сверху
-      const all = planOf(d).slice().sort((a, b) => (b.to - b.from) - (a.to - a.from) || a.from - b.from), placed = [];
+      const all = planOf(d).map(e => ({...e, to: Math.min(1440,e.to)})).filter(e => e.from < e.to && e.from < 1440).sort((a, b) => (b.to - b.from) - (a.to - a.from) || a.from - b.from), placed = [];
       const evs = all.map(e => {
         const depth = placed.filter(x => x.e.from < e.to && x.e.to > e.from).reduce((m, x) => Math.max(m, x.depth + 1), 0);
         placed.push({e, depth});
-        const x0 = Math.min(depth * 20, 60), h = Math.max(16, (e.to - e.from) / 60 * PHH - 1);
+        const x0 = Math.min(depth * 20, 60), h = Math.min((1440-e.from)/60*PHH, Math.max(16, (e.to - e.from) / 60 * PHH - 1));
         return `<div class="ev${e.spill ? " sp" : ""}${depth ? " top" : ""}" data-id="${e.id}" style="top:${e.from / 60 * PHH}px;height:${h}px;left:calc(${x0}% + 1px);width:calc(${88 - x0}% - 2px);background:${progressColor(e)};z-index:${depth + 1};${big ? "font-size:14px" : ""}">${e.actual ? "" : progressRing(e.progress)} ${esc(calendarEventLabel(e))}</div>`;
       }).join("");
       const now = d === today() ? `<div class="nowl" id="nowl" style="top:${nowMin() / 60 * PHH}px"></div>` : "";
