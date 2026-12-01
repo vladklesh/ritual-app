@@ -615,10 +615,11 @@ function wRmenu() {
 }
 function paymentDetails(ym) {
   const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym && workedForMoney(w) && w.earned!=null).sort((a,b)=>a.day.localeCompare(b.day));
-  const group=(paid)=>{const list=rows.filter(w=>!!w.paid_on===paid);return [ (paid?"🟢 ВЫПЛАЧЕНО":"🟠 ЖДУ ВЫПЛАТЫ")+" · "+fmtRub(list.reduce((s,w)=>s+due(w),0)),...list.map(w=>ddmm(w.day)+" · "+wplace(w).name+(w.note?" · "+w.note:"")+" — "+fmtRub(due(w))+(paid?" · получено "+ddmm(w.paid_on):""))].join("\n");};
-  return group(true)+"\n\n"+group(false);
+  const total=paid=>fmtRub(rows.filter(w=>!!w.paid_on===paid).reduce((s,w)=>s+due(w),0));
+  const money=v=>v==null?"—":esc(fmtRub(v));
+  return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонусы</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map(w=>'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td><td>'+esc(wplace(w).name)+(w.note?'<br>'+esc(w.note):'')+'</td><td>'+money(w.earned)+'</td><td>'+money(w.tips)+'</td><td>'+money(w.exp)+'</td></tr>').join('')+'</tbody></table></div><div class="work-pay-totals">🟢 Выплачено: '+esc(total(true))+'<br>🟠 Жду выплаты: '+esc(total(false))+'</div>';
 }
-function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div><div class="pre" style="font-size:13px;margin:12px 0">${esc(paymentDetails(wv.ym))}</div><div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); }
+function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); }
 function wYear() { W(`<div class="pre">${esc(yearText(wv.yy))}</div>` + B("⬅", () => wgo("rmenu", {yy: wv.yy}))); }
 
 // ---------------------------------------------------------------- смена в 📅 (оранжевая), календарь — главный по времени
