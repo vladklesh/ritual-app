@@ -158,16 +158,21 @@ function wakeAlarm(day, tFrom) {                 // подъём за 2 часа
 
 // ---------------------------------------------------------------- деньги месяца
 const ymAdd = (ym, n) => { const k = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n; return String(Math.floor(k / 12)).padStart(4, "0") + "-" + pad(k % 12 + 1); };
+function workedForMoney(w) {
+  if(w.day > today()) return false;
+  if(w.paid_on || w.src || kvGet("endok:"+w.id)==="1") return true;
+  return w.day < today() && w.tips != null;
+}
 function monthMoney(ym) {
   const a = ym + "-01", b = ymAdd(ym, 1) + "-01";
-  const ws = T("work_days").filter(w => w.day >= a && w.day < b && (w.hours != null || w.earned != null));
+  const ws = T("work_days").filter(w => w.day >= a && w.day < b && (w.hours != null || w.earned != null) && workedForMoney(w));
   const sum = f => ws.reduce((s, w) => s + (f(w) || 0), 0);
   const spend = T("spend_log").filter(r => r.day >= a && r.day < b).reduce((s, r) => s + (r.amount || 0), 0);
   const last = [addDays(b, -1), addDays(today(), -1)].sort()[0];
   const all = T("work_days").map(w => w.day).sort()[0];
   const start = all && all > a ? all : a;
   const elapsed = Math.max(daysBetween(start, last) + 1, 0);
-  const worked = new Set(T("work_days").filter(w => w.day >= start && w.day <= last && ((w.hours || 0) > 0 || (w.earned || 0) > 0)).map(w => w.day)).size;
+  const worked = new Set(T("work_days").filter(w => w.day >= start && w.day <= last && workedForMoney(w) && ((w.hours || 0) > 0 || (w.earned || 0) > 0)).map(w => w.day)).size;
   const shop = T("shop_inc").filter(r => r.day >= a && r.day < b).reduce((s, r) => s + (r.amount || 0), 0);
   const e = sum(w => w.earned), t = sum(w => w.tips) + shop;
   return {n: ws.length, h: sum(w => w.hours), e, t, spend, net: e + t - spend, chill: Math.max(elapsed - worked, 0)};
@@ -190,7 +195,7 @@ function yearText(yy) {
   return L.join("\n");
 }
 function unpaidRows(pid) {
-  return T("work_days").filter(w => w.earned != null && !w.paid_on && (!pid || w.place_id === pid)).sort((a, b) => a.day.localeCompare(b.day));
+  return T("work_days").filter(w => w.earned != null && workedForMoney(w) && !w.paid_on && (!pid || w.place_id === pid)).sort((a, b) => a.day.localeCompare(b.day));
 }
 function unpaidLine(unp, ym) {                   // ждём ставку и ➖ (траты внутри компании приходят с ЗП)
   const yy = ym.slice(0, 4), cur = unp.filter(r => r.day.slice(0, 7) === ym), yr = unp.filter(r => r.day.slice(0, 4) === yy);
@@ -608,7 +613,12 @@ function wRmenu() {
   W(`<div class="title">📊 ИТОГ · ${yy}</div><div class="mon">` + [...Array(top).keys()].map(i => B(MON[i].slice(0, 3), () => wgo("rep", {ym: `${yy}-${pad(i + 1)}`}), "btn sm")).join("") + `</div>
     <div class="r2">${B("◀", () => wgo("rmenu", {yy: String(+yy - 1)}))}${B("🗓 ГОД " + yy, () => wgo("year", {yy}))}${+yy < cm.getFullYear() ? B("▶", () => wgo("rmenu", {yy: String(+yy + 1)})) : ""}</div>` + B("⬅", () => wgo("main")));
 }
-function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div><div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); }
+function paymentDetails(ym) {
+  const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym && workedForMoney(w) && w.earned!=null).sort((a,b)=>a.day.localeCompare(b.day));
+  const group=(paid)=>{const list=rows.filter(w=>!!w.paid_on===paid);return [ (paid?"🟢 ВЫПЛАЧЕНО":"🟠 ЖДУ ВЫПЛАТЫ")+" · "+fmtRub(list.reduce((s,w)=>s+due(w),0)),...list.map(w=>ddmm(w.day)+" · "+wplace(w).name+(w.note?" · "+w.note:"")+" — "+fmtRub(due(w))+(paid?" · получено "+ddmm(w.paid_on):""))].join("\n");};
+  return group(true)+"\n\n"+group(false);
+}
+function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div><div class="pre" style="font-size:13px;margin:12px 0">${esc(paymentDetails(wv.ym))}</div><div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); }
 function wYear() { W(`<div class="pre">${esc(yearText(wv.yy))}</div>` + B("⬅", () => wgo("rmenu", {yy: wv.yy}))); }
 
 // ---------------------------------------------------------------- смена в 📅 (оранжевая), календарь — главный по времени
