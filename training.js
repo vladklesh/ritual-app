@@ -97,9 +97,10 @@ function finishTraining(skipped) {
   const h = trainHabit();
   if (skipped) { /* Незавершённая тренировка остаётся без новой отметки. */ }
   else {
-    if (h) { setStatus(h.id, "yes"); if (t.forced) T("min_log").push({habit_id: h.id, day: today()}); }
+    if (h) { setStatus(h.id, t.skippedSteps ? "no" : "yes"); if (t.forced) T("min_log").push({habit_id: h.id, day: today()}); }
     if (!t.minimal) createWeightFlags(t);
   }
+  if(skipped && h && !statusMap(today())[h.id]) setStatus(h.id,"no");
   S.train = null; save(); lock(false);
   const r = S.run;
   if (r && r.waitTrain != null) {                        // вернуть утренний ритуал
@@ -163,12 +164,14 @@ function paintTrain() {
       st.items.map(([n, r]) => `<div class="card">${esc(n.toUpperCase())} — ${n === "Обратные скручивания" ? "БЕЗ ВЕСА" : getKg(n, CIRCUIT_KG) + " КГ"} — ${esc(r.toUpperCase())}</div>`).join("") +
       `<button class="btn go" id="ok" style="font-size:22px;padding:18px">ВЫПОЛНИЛ КРУГ</button>`;
   }
-  document.getElementById("ok").onclick = doneStep;
+  const skip=document.createElement("button");skip.className="btn";skip.textContent="❌ ПРОПУСТИТЬ";tv.appendChild(skip);skip.onclick=()=>doneStep(true);
+  document.getElementById("ok").onclick = ()=>doneStep(false);
 }
-function doneStep() {
+function doneStep(skip) {
   const t = S.train; if (!t) return;
   const st = t.steps[t.i];
-  if (st.type === "set") {
+  if(skip || (st.type==="set" && t.cur===0)) { t.skippedSteps=(t.skippedSteps||0)+1; }
+  else if (st.type === "set") {
     const kg = stepKg(t, st), reps = (t.cur + " " + st.unit).trim();
     T("set_logs").push({user_id: 0, day: today(), exercise: st.ex, set_no: st.set_no, kg, reps});
     (t.actual[st.ex] = t.actual[st.ex] || []).push([t.cur, st.target]); t.kgdef[st.ex] = st.default_kg;
