@@ -162,6 +162,7 @@ function workedForMoney(w) {
   if(w.paid_on || w.src || kvGet("endok:"+w.id)==="1") return true;
   return w.day < today() && (w.tips != null || (w.hours != null && w.earned != null && !!w.t_from && !!w.t_to && shiftEnd(w) <= new Date()));
 }
+function dayBonus(day) { return T("work_days").filter(w=>w.day===day && workedForMoney(w)).reduce((a,w)=>a+(w.tips||0),0)+T("shop_inc").filter(r=>r.day===day).reduce((a,r)=>a+(r.amount||0),0)+(Number(S.dayBonusAdjust?.[day])||0); }
 function monthMoney(ym) {
   const a = ym + "-01", b = ymAdd(ym, 1) + "-01";
   const ws = T("work_days").filter(w => w.day >= a && w.day < b && (w.hours != null || w.earned != null) && workedForMoney(w));
@@ -173,7 +174,7 @@ function monthMoney(ym) {
   const elapsed = Math.max(daysBetween(start, last) + 1, 0);
   const worked = new Set(T("work_days").filter(w => w.day >= start && w.day <= last && workedForMoney(w) && ((w.hours || 0) > 0 || (w.earned || 0) > 0)).map(w => w.day)).size;
   const shop = T("shop_inc").filter(r => r.day >= a && r.day < b).reduce((s, r) => s + (r.amount || 0), 0);
-  const e = sum(w => w.earned), t = sum(w => w.tips) + shop;
+  const e = sum(w => w.earned), t = sum(w => w.tips) + shop + Object.entries(S.dayBonusAdjust||{}).filter(([d])=>d>=a&&d<b).reduce((v,[,n])=>v+(Number(n)||0),0);
   return {n: ws.length, h: sum(w => w.hours), e, t, spend, net: e + t - spend, chill: Math.max(elapsed - worked, 0)};
 }
 function reportText(ym) {
@@ -455,7 +456,7 @@ function wScheduleDay() {
   const day=wv.day, ym=wv.ym, booked=T("work_days").filter(w=>w.day===day);
   const tentative=tentativeRows().filter(w=>w.day===day);
   let h='<div class="title">'+esc(day)+'</div><div class="sec">ПОДТВЕРЖДЁННЫЕ СМЕНЫ</div>';
-  h+=booked.map(w=>B("✓ "+esc(wplace(w).name),()=>wgo("shift",{id:w.id}))).join('')||'<div class="dim">НЕТ</div>';
+  h+=booked.map(w=>B("✓ "+esc(w.bonusOnly?"ShopBot":wplace(w).name),()=>wgo("shift",{id:w.id}))).join('')||'<div class="dim">НЕТ</div>';
   h+='<div class="sec">ПРЕДВАРИТЕЛЬНО</div>';
   h+=tentative.map(w=>B("◌ "+esc(w.name)+(w.note?" · "+esc(w.note):""),()=>{
     sheetOf(b=>'<div class="stt">'+esc(w.name)+'</div>'+
@@ -608,12 +609,14 @@ function wRmenu() {
 }
 function paymentDetails(ym) {
   const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym && workedForMoney(w) && w.earned!=null).sort((a,b)=>a.day.localeCompare(b.day));
+  for(const day of new Set([...T("shop_inc").map(r=>r.day),...Object.keys(S.dayBonusAdjust||{})])) if(day.slice(0,7)===ym&&!rows.some(w=>w.day===day)) rows.push({day,bonusOnly:true});
+  rows.sort((a,b)=>a.day.localeCompare(b.day));
   paymentDetails.rows=rows;
-  const total=paid=>fmtRub(rows.filter(w=>!!w.paid_on===paid).reduce((s,w)=>s+due(w),0));
+  const total=paid=>fmtRub(rows.filter(w=>!w.bonusOnly&&!!w.paid_on===paid).reduce((s,w)=>s+due(w),0));
   const money=v=>v==null?"—":esc(fmtRub(v));
-  return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонусы</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td><td>'+esc(wplace(w).name)+(w.note?'<br>'+esc(w.note):'')+'</td><td>'+money(w.earned)+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(w.tips)+'</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody></table></div><div class="work-pay-totals">🟢 Выплачено: '+esc(total(true))+'<br>🟠 Жду выплаты: '+esc(total(false))+'</div>';
+  return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонусы</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td><td>'+esc(wplace(w).name)+(w.note?'<br>'+esc(w.note):'')+'</td><td>'+money(w.earned)+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody></table></div><div class="work-pay-totals">🟢 Выплачено: '+esc(total(true))+'<br>🟠 Жду выплаты: '+esc(total(false))+'</div>';
 }
-function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w||!["tips","exp"].includes(k))return;askText((k==="tips"?"ДОП. БОНУСЫ":"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300",t=>{const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;save();renderWork();return true;});};}); }
+function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w||!["tips","exp"].includes(k))return;askText((k==="tips"?"ОБЩИЕ БОНУСЫ":"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.dayBonusAdjust=S.dayBonusAdjust||{};S.dayBonusAdjust[w.day]=(Number(S.dayBonusAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
 function wYear() { W(`<div class="pre">${esc(yearText(wv.yy))}</div>` + B("⬅", () => wgo("rmenu", {yy: wv.yy}))); }
 
 // ---------------------------------------------------------------- смена в 📅 (оранжевая), календарь — главный по времени
