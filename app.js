@@ -481,7 +481,7 @@ function renderDay() {
   document.querySelectorAll(".acts button").forEach(b => b.onclick = () => {
     if (first.typ === "eb") { if (b.dataset.a === "eve") { if (S.run) {screen="run";render();} else startEveningRun(); } return; }
     if (first.typ === "mb") {
-      if (b.dataset.a === "go") { if (S.run) { screen = "run"; render(); } else startRun(); return; }
+      if (b.dataset.a === "go") { if (S.run) { screen = "run"; render(); } else if (S.morningMindsetDay === today()) startRun(); else showMorningMindset(); return; }
       return; // Ничего не отмечаем автоматически.
     }
     if (first.name === TRAINING && first.typ !== "w" && b.dataset.a !== "n") { startTraining(b.dataset.a === "m"); return; }
@@ -633,3 +633,15 @@ async function exportAll() {
 }
 
 if(typeof window!=="undefined"){setInterval(()=>{if(!document.hidden)closeMissedHabits();},60000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)closeMissedHabits();});}
+
+function showMorningMindset() {
+  const phrases = [
+    "Я замечаю и использую шансы там, где другие видят препятствия.",
+    "Мои осознанные действия притягивают удачные совпадения и нужных людей.",
+    "Всё складывается в мою пользу. Я оказываюсь в нужном месте в нужное время.",
+    "Я открыт неожиданным поворотам, они ведут меня к моим истинным целям.",
+    "Выгодные возможности и ресурсы приходят ко мне легко и вовремя."
+  ];
+  shell('<div class="title">НАСТРОЙ НА ДЕНЬ</div>'+phrases.map(p=>'<div style="font-size:19px;margin:12px 0">'+esc(p)+'</div>').join("")+'<button class="btn go" id="mindsetGo">▶ ЗАРЯД ⚡ DAY</button>');
+  document.getElementById("mindsetGo").onclick=()=>{S.morningMindsetDay=today();save();startRun();};
+}
