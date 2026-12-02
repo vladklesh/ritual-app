@@ -66,7 +66,7 @@ function noWeightNote(ex) {
   const f = T("weight_flags").filter(x => x.exercise === ex && x.day === last).pop();
   return f && f.status !== "yes" ? "*вес НЕ добавил, делай " + (TEMPO_NOTE[ex] || TEMPO_DEFAULT) : null;
 }
-function prepareStep(t) { const st = t.steps[t.i]; t.cur = st.type === "set" ? st.target : null; }
+function prepareStep(t) { const st = t.steps[t.i]; t.cur = st.type === "set" ? st.target : null; t.workStart = null; }
 function startTraining(forceMin, back) {
   // Однократная коррекция старого значения шрагов (46 → 23 кг); история подходов не меняется.
   if (!S.shrugs23Migrated) {
@@ -120,9 +120,10 @@ function renderTrain() {
 }
 function tickTrain() {
   const t = S.train; if (!t) return;
-  if (t.restEnd && Date.now() >= t.restEnd) { t.restEnd = null; save(); beep(2); paintTrain(); return; }
-  if (t.restEnd) { const el = document.getElementById("rest"); if (el) el.textContent = Math.ceil((t.restEnd - Date.now()) / 1000); }
+  if (t.restEnd && Date.now() >= t.restEnd) { t.restEnd = null; t.workStart = Date.now(); save(); beep(2); paintTrain(); return; }
+  if (t.restEnd) { const el = document.getElementById("rest"); if (el) el.textContent = Math.ceil((t.restEnd - Date.now()) / 1000); } else { const el = document.getElementById("workclock"); if (el) el.textContent = trainElapsed(t); }
 }
+function trainElapsed(t) { const sec = Math.max(0, Math.floor((Date.now() - (t.workStart || Date.now())) / 1000)); return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0"); }
 function paintTrain() {
   const t = S.train, tv = document.getElementById("tv");
   if (!t || !tv) return;
@@ -130,13 +131,15 @@ function paintTrain() {
   if (t.restEnd) {
     tv.innerHTML = `${head}<div class="dim" style="padding-top:8vh">ОТДЫХ</div><div class="big clock" id="rest">${Math.ceil((t.restEnd - Date.now()) / 1000)}</div><div class="dim" style="font-size:17px">ДАЛЬШЕ</div><div class="item" style="padding:12px 8px">${nextStepLabel(st, t)}</div>
       <div class="acts"><button id="rdy" style="font-size:24px">ГОТОВ</button></div>`;
-    document.getElementById("rdy").onclick = () => { t.restEnd = null; save(); paintTrain(); };
+    document.getElementById("rdy").onclick = () => { t.restEnd = null; t.workStart = Date.now(); save(); paintTrain(); };
     return;
   }
+  if (!t.workStart) { t.workStart = Date.now(); save(); }
+  const workClock = `<div class="dim">ВЫПОЛНЕНИЕ · <span id="workclock">${trainElapsed(t)}</span></div>`;
   if (st.type === "set") {
     const kg = stepKg(t, st), unit = st.unit ? " " + st.unit.toUpperCase() : "";
     const prev = lastReps(st.ex, st.set_no), note = t.minimal ? null : noWeightNote(st.ex);
-    tv.innerHTML = `${head}<div class="item" style="padding-top:5vh">${esc(st.ex.toUpperCase())} · ${st.set_no}/${st.total}</div>
+    tv.innerHTML = `${head}${workClock}<div class="item" style="padding-top:5vh">${esc(st.ex.toUpperCase())} · ${st.set_no}/${st.total}</div>
       <button id="editkg" class="btn" style="font-size:22px;margin:4px 0 0;padding:10px">${kg != null ? kg + " КГ ✎" : "БЕЗ ВЕСА ✎"}</button>
       <div class="big clock" style="padding:2vh 0">${t.cur}</div><div class="dim" style="font-size:20px">${esc(unit.trim())}${t.cur !== st.target ? " (ПЛАН " + st.target + ")" : ""}</div>
       ${prev ? `<div class="dim">НА ПРОШЛОЙ: ${esc(String(prev).toUpperCase())}</div>` : ""}
@@ -156,7 +159,7 @@ function paintTrain() {
       save(); paintTrain();
     };
   } else {
-    tv.innerHTML = `${head}<div class="item" style="padding-top:5vh">КРУГ ${st.round}/${st.total}</div>` +
+    tv.innerHTML = `${head}${workClock}<div class="item" style="padding-top:5vh">КРУГ ${st.round}/${st.total}</div>` +
       st.items.map(([n, r]) => `<div class="card">${esc(n.toUpperCase())} — ${n === "Обратные скручивания" ? "БЕЗ ВЕСА" : getKg(n, CIRCUIT_KG) + " КГ"} — ${esc(r.toUpperCase())}</div>`).join("") +
       `<button class="btn go" id="ok" style="font-size:22px;padding:18px">ВЫПОЛНИЛ КРУГ</button>`;
   }
