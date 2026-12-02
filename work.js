@@ -394,6 +394,7 @@ function renderWork() {
 function wMain() {
   const ym = today().slice(0, 7), unp = unpaidRows(), pend = pendingTransfers(), fill = workPending();
   let h = `<div class="pre">${esc(reportText(ym))}</div>`;
+  h += paymentDetails(ym);
   if (unp.length) h += `<div class="dim" style="white-space:pre-line">${esc(unpaidLine(unp, ym))}</div>`;
   h += `<div class="work-main-menu">${B("💰", payStart)}${B("📝", () => wgo("shifts"))}${B("📊", () => wgo("rmenu"))}${B("⚙️",()=>choose("КОМПАНИЯ",places().map(p=>[placeLabel(p),()=>{closeTop();editCompanyRate(p);}])))}${B("🗓", () => wgo("schedule", {ym: today().slice(0, 7)}))}</div>`;
   if (fill.length) h += B(`✍ ДОЗАПОЛНИТЬ: ${fill.length}`, () => shiftChain(fill[0].id));
@@ -401,7 +402,7 @@ function wMain() {
     h += `<div class="sec">ПЕРЕВЕДИ</div>`;
     pend.forEach(t => h += B(`✅ ПЕРЕВЁЛ ${esc(t.name.slice(0, 14))} ${fmtN(t.amount)}₽${t.note ? " · " + esc(t.note) : ""}`, () => { t.done = 1; save(); renderWork(); }));
   }
-  W(h);
+  W(h); bindPaymentDetails();
 }
 
 // Предварительные записи существуют только в графике, без создания смен и событий календаря.
@@ -616,7 +617,8 @@ function paymentDetails(ym) {
   const money=v=>v==null?"—":esc(fmtRub(v));
   return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонусы</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td><td>'+esc(wplace(w).name)+(w.note?'<br>'+esc(w.note):'')+'</td><td>'+money(w.earned)+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody></table></div><div class="work-pay-totals">🟢 Выплачено: '+esc(total(true))+'<br>🟠 Жду выплаты: '+esc(total(false))+'</div>';
 }
-function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w||!["tips","exp"].includes(k))return;askText((k==="tips"?"ОБЩИЕ БОНУСЫ":"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.dayBonusAdjust=S.dayBonusAdjust||{};S.dayBonusAdjust[w.day]=(Number(S.dayBonusAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
+function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); bindPaymentDetails(); }
+function bindPaymentDetails() { document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w||!["tips","exp"].includes(k))return;askText((k==="tips"?"ОБЩИЕ БОНУСЫ":"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.dayBonusAdjust=S.dayBonusAdjust||{};S.dayBonusAdjust[w.day]=(Number(S.dayBonusAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
 function wYear() { W(`<div class="pre">${esc(yearText(wv.yy))}</div>` + B("⬅", () => wgo("rmenu", {yy: wv.yy}))); }
 
 // ---------------------------------------------------------------- смена в 📅 (оранжевая), календарь — главный по времени
