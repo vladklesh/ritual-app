@@ -345,18 +345,21 @@ function openEv(id, day, from) {
   if (/^scalp futures$/i.test(e.title.trim())) {
     const journal = S.scalpJournal || (S.scalpJournal = {balances:{},goals:[]});
     const box=document.createElement("div"); g("edesc").before(box); g("edesc").style.display="none";
-    const day=e.day, prev=addDays(day,-1);
+    if(g("edel"))g("edel").remove();
+    if(g("emove"))g("emove").remove();
+    w.querySelectorAll("[data-progress]").forEach(b=>{if(![0,100].includes(+b.dataset.progress))b.remove();});
+    const day=e.day, prev=addDays(day,-1), rates=[1,3,5,10,20];
     const fmt=v=>v==null?"—":Number(v).toFixed(2)+" $";
-    const days=(v,t,r)=>v>0&&t>0?Math.max(0,Math.ceil(Math.log(t/v)/Math.log(1+r))):null;
-    let rate=1;
+    const days=(v,t,r)=>v>0&&t>0?Math.max(0,Math.ceil(Math.log(t/v)/Math.log(1+r/100))):null;
+    const prior=()=>Object.keys(journal.balances).filter(d=>d<day).sort().pop();
     const edit=(d)=>{const raw=prompt("Депозит, $",journal.balances[d]??"");if(raw===null)return;const v=Number(raw.replace(",","."));if(!raw.trim()||!Number.isFinite(v)||v<0)return; journal.balances[d]=v;save();draw();};
     function draw(){
-      const n=journal.balances[day],p=journal.balances[prev];
-      box.innerHTML='<div style="padding:8px 0"><div>Депозит сейчас: <b>'+fmt(n)+'</b> <button data-j="now">✏️</button></div><div>Депозит вчера: <b>'+fmt(p)+'</b> <button data-j="prev">✏️</button></div><div>Результат: '+(n!=null&&p!=null?fmt(n-p)+(p>0?" · "+((n/p-1)*100).toFixed(2)+"%":""):"—")+'</div><hr><div>Цели на месяц <button data-j="goals">✏️</button></div>'+journal.goals.map(t=>'<div style="margin:8px 0"><b>'+fmt(t)+'</b><table style="width:100%;font-size:13px"><tr><th>%</th><th>Дней</th><th>Сдвиг срока</th></tr>'+[1,3,5,10,20].map(x=>{const a=days(n,t,x/100),b=days(p,t,x/100);return '<tr><td>'+x+'%</td><td>'+(a??"—")+'</td><td>'+(a!=null&&b!=null?(a-b>0?"+":"")+(a-b):"—")+'</td></tr>';}).join("")+'</table></div>').join("")+'<div>Лестница: '+[1,3,5,10,20].map(x=>'<button data-rate="'+x+'">'+x+'%</button>').join(" ")+'</div>'+(n>0?'<details><summary>Суммы по дням · '+rate+'%</summary>'+Array.from({length:30},(_,i)=>'<div>'+addDays(day,i+1)+' · '+fmt(n*Math.pow(1+rate/100,i+1))+'</div>').join("")+'</details>':"")+'<small>Математический сценарий, не прогноз доходности.</small></div>';
+      const pd=prior(),p=journal.balances[pd],n=journal.balances[day]??p,t=journal.target??journal.goals?.[0];
+      const cells=arr=>arr.map(x=>'<td style="text-align:right;padding:5px 2px">'+x+'</td>').join("");
+      box.innerHTML='<div style="padding:8px 0"><div>Депозит сейчас: <b>'+fmt(n)+'</b> <button data-j="now">✏️</button></div><div>Депозит вчера: <b>'+fmt(p)+'</b> <button data-j="prev">✏️</button>'+(pd&&pd!==prev?' <small>'+esc(pd)+'</small>':'')+'</div><div>Результат: '+(journal.balances[day]!=null&&p!=null?fmt(n-p)+(p>0?" · "+((n/p-1)*100).toFixed(2)+"%":""):"—")+'</div><div>Конечная цель: <b>'+fmt(t)+'</b> <button data-j="goals">✏️</button></div><table style="width:100%;font-size:11px;table-layout:fixed"><tr>'+cells(["Дата",...rates.map(x=>x+"%")])+'</tr>'+Array.from({length:7},(_,i)=>'<tr>'+cells([addDays(day,i).slice(5).split("-").reverse().join("."),...rates.map(x=>n!=null?(n*Math.pow(1+x/100,i+1)).toFixed(1):"—")])+'</tr>').join("")+'<tr style="font-weight:bold">'+cells(["До цели",...rates.map(x=>{const d=days(n,t,x);return d==null?"—":d+" д."})])+'</tr></table><small>Сценарии, не прогноз доходности.</small></div>';
       box.querySelector('[data-j="now"]').onclick=()=>edit(day);
       box.querySelector('[data-j="prev"]').onclick=()=>edit(prev);
-      box.querySelector('[data-j="goals"]').onclick=()=>{const raw=prompt("Цели в $ через пробел",journal.goals.join(" "));if(raw===null)return;const vals=raw.trim()?raw.trim().split(/\\s+/).map(Number):[];if(vals.some(v=>!Number.isFinite(v)||v<=0))return;journal.goals=vals;save();draw();};
-      box.querySelectorAll("[data-rate]").forEach(b=>b.onclick=()=>{rate=Number(b.dataset.rate);draw();});
+      box.querySelector('[data-j="goals"]').onclick=()=>{const raw=prompt("Конечная цель, $",t??"");if(raw===null)return;const v=Number(raw.replace(",","."));if(!Number.isFinite(v)||v<=0)return;journal.target=v;save();draw();};
     }
     draw();
   }
@@ -389,7 +392,7 @@ function openEv(id, day, from) {
     s.querySelector("#s2").onclick = () => { s.remove(); all(); };
   };
   const done = () => { save(); w.remove(); renderPlan(); };
-  if (id) g("edel").onclick = () => {
+  if (id && g("edel")) g("edel").onclick = () => {
     const one = () => {
       S.daykRejected = S.daykRejected || [];
       const names = e.bundleItems?.length ? e.bundleItems.map(i=>i.text) : [e.title]; if(e.inboxSrc)names.push("inbox:"+String(e.inboxSrc));
