@@ -342,6 +342,24 @@ function openEv(id, day, from) {
   };
   g("ewpid").onchange=()=>{g("ewnew").style.display=g("ewpid").value==="new"?"block":"none";};
   paint();
+  if (/^scalp futures$/i.test(e.title.trim())) {
+    const journal = S.scalpJournal || (S.scalpJournal = {balances:{},goals:[]});
+    const box=document.createElement("div"); g("edesc").before(box); g("edesc").style.display="none";
+    const day=e.day, prev=addDays(day,-1);
+    const fmt=v=>v==null?"—":Number(v).toFixed(2)+" $";
+    const days=(v,t,r)=>v>0&&t>0?Math.max(0,Math.ceil(Math.log(t/v)/Math.log(1+r))):null;
+    let rate=1;
+    const edit=(d)=>{const raw=prompt("Депозит, $",journal.balances[d]??"");if(raw===null)return;const v=Number(raw.replace(",","."));if(!raw.trim()||!Number.isFinite(v)||v<0)return; journal.balances[d]=v;save();draw();};
+    function draw(){
+      const n=journal.balances[day],p=journal.balances[prev];
+      box.innerHTML='<div style="padding:8px 0"><div>Депозит сейчас: <b>'+fmt(n)+'</b> <button data-j="now">✏️</button></div><div>Депозит вчера: <b>'+fmt(p)+'</b> <button data-j="prev">✏️</button></div><div>Результат: '+(n!=null&&p!=null?fmt(n-p)+(p>0?" · "+((n/p-1)*100).toFixed(2)+"%":""):"—")+'</div><hr><div>Цели на месяц <button data-j="goals">✏️</button></div>'+journal.goals.map(t=>'<div style="margin:8px 0"><b>'+fmt(t)+'</b><table style="width:100%;font-size:13px"><tr><th>%</th><th>Дней</th><th>Сдвиг срока</th></tr>'+[1,3,5,10,20].map(x=>{const a=days(n,t,x/100),b=days(p,t,x/100);return '<tr><td>'+x+'%</td><td>'+(a??"—")+'</td><td>'+(a!=null&&b!=null?(a-b>0?"+":"")+(a-b):"—")+'</td></tr>';}).join("")+'</table></div>').join("")+'<div>Лестница: '+[1,3,5,10,20].map(x=>'<button data-rate="'+x+'">'+x+'%</button>').join(" ")+'</div>'+(n>0?'<details><summary>Суммы по дням · '+rate+'%</summary>'+Array.from({length:30},(_,i)=>'<div>'+addDays(day,i+1)+' · '+fmt(n*Math.pow(1+rate/100,i+1))+'</div>').join("")+'</details>':"")+'<small>Математический сценарий, не прогноз доходности.</small></div>';
+      box.querySelector('[data-j="now"]').onclick=()=>edit(day);
+      box.querySelector('[data-j="prev"]').onclick=()=>edit(prev);
+      box.querySelector('[data-j="goals"]').onclick=()=>{const raw=prompt("Цели в $ через пробел",journal.goals.join(" "));if(raw===null)return;const vals=raw.trim()?raw.trim().split(/\\s+/).map(Number):[];if(vals.some(v=>!Number.isFinite(v)||v<=0))return;journal.goals=vals;save();draw();};
+      box.querySelectorAll("[data-rate]").forEach(b=>b.onclick=()=>{rate=Number(b.dataset.rate);draw();});
+    }
+    draw();
+  }
   w.querySelectorAll("[data-bi]").forEach(b => b.onchange = () => { const it = e.bundleItems[+b.dataset.bi]; if (it) { it.done = b.checked; if(it.done){it.completedAt=Date.now();if(it.startedAt||it.elapsedMs)it.actualMinutes=Math.max(1,Math.round(((it.elapsedMs||0)+(it.startedAt?it.completedAt-it.startedAt:0))/60000));delete it.startedAt;}else{delete it.completedAt;delete it.actualMinutes;delete it.elapsedMs;} e.progress = Math.round(e.bundleItems.filter(x=>x.done).length / e.bundleItems.length * 100 / 25)*25; progress=e.progress; save(); paint(); } });
   w.onclick = ev => { if (ev.target === w) w.remove(); };
   g("ecl").onclick = () => w.remove();
