@@ -121,6 +121,12 @@ function dayItems(day) {
   const raw = dayItemsRaw(day), out = [];
   const steps = raw.filter(i => i.kind === "morning" && !SPECIAL.includes(i.name));
   const evening = raw.filter(i => i.kind === "evening");
+  if ((!day || day === today()) && steps.some(i=>!i.status)) {
+    const ev=typeof mbEvent==="function"?mbEvent(today()):null;
+    if(ev && Number.isFinite(ev.from) && hmNow()>=m2hm(Math.min(ev.from+60,1439)) && !S.run && !S.train) {
+      for(const i of steps) if(!i.status){setStatus(i.id,"no");i.status="no";}
+    }
+  }
   raw.forEach(i => {
     if (i.kind === "evening") {
       if (i !== evening[0]) return;
@@ -257,7 +263,7 @@ function posOf(r) {
 function startRun() {
   const steps = morningSteps();
   if (!steps.length) return;
-  S.run = {id: Date.now(), startedAt: Date.now(), pausedAt: null, pausedTotal: 0, steps, marks: {}, seen: 0};
+  S.run = {id: Date.now(), day:today(), startedAt: Date.now(), pausedAt: null, pausedTotal: 0, steps, marks: {}, seen: 0};
   save(); try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
   lock(true); screen = "run"; render(); beep(1);
 }
@@ -305,7 +311,7 @@ function stepOut(how) {                         // ⏩ пропустить (о�
   const p = posOf(r);
   if (p.idx >= r.steps.length) return;
   r.marks[p.idx] = {how, act: Math.round(p.el - p.c[p.idx])};
-  // Стрелка не меняет статус.
+  if (!statusMap(r.day || today())[r.steps[p.idx].id]) setStatus(r.steps[p.idx].id,"no",r.day || today());
   r.seen = Math.max(r.seen, p.idx + 1);
   if (p.idx + 1 >= r.steps.length) { finishRun(true); return; }
   jump(r, p.c[p.idx + 1]); save(); tickRun();
@@ -329,6 +335,7 @@ function finishRun(full) {
   const rec = {id: r.id, day: r.day || isoDay(d), start: pad(d.getHours()) + ":" + pad(d.getMinutes()), routine: r.mode === "evening" ? "ВЕЧЕР" : "УТРО",
     full: !!full, planned: total(r.steps),
     steps: r.steps.map((s, i) => ({n: s.n, plan: s.s, how: (r.marks[i] || {}).how || "none", act: (r.marks[i] || {}).act}))};
+  if(r.mode !== "evening") for(const st of r.steps) if(!statusMap(r.day || today())[st.id]) setStatus(st.id,"no",r.day || today());
   S.runs.push(rec); S.run = null; S.last = rec; save(); lock(false);
   if (full) beep(3);
   screen = "day"; tab = "day"; render();
@@ -338,7 +345,7 @@ function renderRun() {
     <div class="big clock" id="clk">0:00</div><div class="stepnm" id="lst"></div>
     <button class="aud" id="aud" hidden>▶ 🎧</button>
     <div class="dim" id="cn" style="text-align:center">1/1</div>
-    <div class="foot"><button class="ic" id="back">←</button><button class="ic" id="ok">✅</button><button class="ic" id="sk">→</button></div>`;
+    <div class="foot"><button class="ic" id="back">←</button><button class="ic" id="ok">✅</button><button class="ic" id="sk">❌</button></div>`;
   document.getElementById("aud").onclick = playPriming;
   document.getElementById("ok").onclick = next;
   document.getElementById("sk").onclick = () => stepOut("skip");
@@ -482,7 +489,7 @@ function renderDay() {
     if (first.typ === "eb") { if (b.dataset.a === "eve") { if (S.run) {screen="run";render();} else startEveningRun(); } return; }
     if (first.typ === "mb") {
       if (b.dataset.a === "go") { if (S.run) { screen = "run"; render(); } else if (S.morningMindsetDay === today()) startRun(); else showMorningMindset(); return; }
-      return; // Ничего не отмечаем автоматически.
+      if(b.dataset.a==="n"){if(S.run && S.run.mode!=="evening"){finishRun(false);return;} for(const i of first.left) setStatus(i.id,"no");render();} return;
     }
     if (first.name === TRAINING && first.typ !== "w" && b.dataset.a !== "n") { startTraining(b.dataset.a === "m"); return; }
     const ask = answer(first, b.dataset.a);
