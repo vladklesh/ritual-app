@@ -121,12 +121,6 @@ function dayItems(day) {
   const raw = dayItemsRaw(day), out = [];
   const steps = raw.filter(i => i.kind === "morning" && !SPECIAL.includes(i.name));
   const evening = raw.filter(i => i.kind === "evening");
-  if ((!day || day === today()) && steps.some(i=>!i.status)) {
-    const ev=typeof mbEvent==="function"?mbEvent(today()):null;
-    if(ev && Number.isFinite(ev.from) && hmNow()>=m2hm(Math.min(ev.from+60,1439)) && !S.run && !S.train) {
-      for(const i of steps) if(!i.status){setStatus(i.id,"no");i.status="no";}
-    }
-  }
   raw.forEach(i => {
     if (i.kind === "evening") {
       if (i !== evening[0]) return;
