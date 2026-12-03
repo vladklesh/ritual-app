@@ -328,7 +328,7 @@ function finishRun(full) {
   const d = new Date(r.startedAt);
   const rec = {id: r.id, day: r.day || isoDay(d), start: pad(d.getHours()) + ":" + pad(d.getMinutes()), routine: r.mode === "evening" ? "ВЕЧЕР" : "УТРО",
     full: !!full, planned: total(r.steps),
-    steps: r.steps.map((s, i) => ({n: s.n, plan: s.s, how: (r.marks[i] || {}).how || "none", act: (r.marks[i] || {}).act}))};
+    steps: r.steps.map((s, i) => ({n: s.n, plan: s.s, how: (r.marks[i] || {}).how || "none", act: (r.marks[i] || {}).act, ...(r.showerChecks?.[s.id] ? {showerChecks:{...r.showerChecks[s.id]}} : {})}))};
   if(r.mode !== "evening") for(const st of r.steps) if(!statusMap(r.day || today())[st.id]) setStatus(st.id,"no",r.day || today());
   S.runs.push(rec); S.run = null; S.last = rec; save(); lock(false);
   if (full) beep(3);
@@ -337,7 +337,7 @@ function finishRun(full) {
 function renderRun() {
   $app.innerHTML = `<button class="x" id="x">✕</button>
     <div class="big clock" id="clk">0:00</div><div class="stepnm" id="lst"></div>
-    <button class="aud" id="aud" hidden>▶ 🎧</button>
+    <div id="showerChecks" hidden style="width:100%;max-width:360px;margin:12px auto"></div><button class="aud" id="aud" hidden>▶ 🎧</button>
     <div class="dim" id="cn" style="text-align:center">1/1</div>
     <div class="foot"><button class="ic" id="back">←</button><button class="ic" id="ok">✅</button><button class="ic" id="sk">❌</button></div>`;
   document.getElementById("aud").onclick = playPriming;
@@ -348,10 +348,30 @@ function renderRun() {
   document.getElementById("x").onclick = () => { if (confirm("ЗАКОНЧИТЬ РАНЬШЕ?")) finishRun(false); };
   tickRun();
 }
+function paintShowerChecks(r, st) {
+  const box=document.getElementById("showerChecks");
+  if(!box)return;
+  const shower=/душ|🚿/i.test(st.name || st.n);
+  box.hidden=!shower;
+  if(!shower){box.replaceChildren();delete box.dataset.step;return;}
+  if(box.dataset.step===String(st.id))return;
+  box.dataset.step=String(st.id);
+  const checks=r.showerChecks?.[st.id] || {};
+  const field=(key,label)=>'<label style="display:inline-flex;align-items:center;gap:6px;padding:8px"><input type="checkbox" data-shower="'+key+'" '+(checks[key]?'checked':'')+' style="width:22px;height:22px">'+label+'</label>';
+  box.innerHTML='<div style="display:flex;align-items:center;justify-content:center;flex-wrap:wrap">🚿 '+field("cold1","❄️")+field("cold2","❄️")+field("cold3","❄️")+'</div><div style="display:grid;gap:4px">'+field("teeth","🦷 Чистка зубов")+field("hair","🧴 Волосы")+field("retil","Ретиль")+'</div>';
+  box.querySelectorAll("[data-shower]").forEach(input=>input.onchange=()=>{
+    if(S.run!==r)return;
+    r.showerChecks ||= {};
+    r.showerChecks[st.id] ||= {};
+    r.showerChecks[st.id][input.dataset.shower]=input.checked;
+    save();
+  });
+}
 function paintRun(p) {
   const r = S.run, clk = document.getElementById("clk");
   if (!r || !clk) return;
   const idx = Math.min(p.idx, r.steps.length - 1), st = r.steps[idx];
+  paintShowerChecks(r, st);
   clk.textContent = fmt(p.c[idx] + st.s - p.el);
   clk.classList.toggle("paused", !!r.pausedAt);
   document.getElementById("cn").textContent = (idx + 1) + "/" + r.steps.length;
