@@ -121,16 +121,26 @@ function renderStats() {
   const rows = historyRows(), idx = logIndex();
   const hs = habits().filter(h => h.active !== 0 && h.kind !== "morning" && !SPECIAL.includes(h.name));
   const all = hs.map(h => { const s = habitStat(idx[h.id]); return s.yAll + s.nAll ? `• ${esc(h.name.split("\n")[0].slice(0, 34))}: ✅${s.yAll} ❌${s.nAll} · ${Math.round(s.yAll / (s.yAll + s.nAll) * 100)}% · РЕКОРД 🔥${s.best}${s.first ? " · С " + s.first.slice(0, 7) : ""}` : ""; }).filter(Boolean);
-  shell(`${renderHabitWeek()}${progressProgramsHtml()}<div class="pre">${esc(statsText())}</div>
-    <div class="sec">ИСТОРИЯ ПО ГОДАМ (ЖМИ ГОД — ИТОГИ ПО МЕСЯЦАМ)</div>
-    <table class="tbl"><tr><th>ГОД</th><th>СМЕН</th><th>СТАВКА+БОН.</th><th>ТРАТЫ</th><th>ИТОГО</th><th>💪</th></tr>` +
-    rows.map(r => `<tr><td>${r.yy}</td><td>${r.n}</td><td>${fmtN(r.e + r.t)}</td><td>${fmtN(r.sp)}</td><td>${fmtN(r.net)}</td><td>${r.train}</td></tr>`).join("") + `</table>` +
-    `<div class="dim" style="text-align:left">💪 — ДНЕЙ ТРЕНИРОВОК. ПРИВЫЧКИ ЗА ГОД: ${rows.filter(r => r.yes + r.no).map(r => `${r.yy}: ✅${r.yes} ❌${r.no}`).join(" · ") || "—"}</div>` +
-    rows.map(r => B(`🗓 ${r.yy} · ${r.n} СМ. · ${fmtN(r.net)}₽${spendByCat(r.yy) ? "" : ""}`, () => { tab = "work"; screen = "work"; wv = {v: "rmenu", yy: r.yy}; render(); })).join("") +
-    (all.length ? `<div class="sec">ПРИВЫЧКИ ЗА ВСЁ ВРЕМЯ</div><div class="pre" style="font-size:15px">${all.join("\n")}</div>` : "") +
-    `<div class="sec">ТРАТЫ ПО КАТЕГОРИЯМ</div><div class="pre" style="font-size:15px">${rows.map(r => spendByCat(r.yy) ? r.yy + ": " + spendByCat(r.yy) : "").filter(Boolean).join("\n") || "—"}</div>` +
-    (T("discover_reviews").filter(r=>r.day>=DISCOVER_START&&r.day<=discoverDay(13)).length>=14 ? B("🔎 СОЗДАТЬ СЛЕДУЮЩИЕ 14 ДНЕЙ", () => startDiscoverNextCycle()) : "") +
-    B("📊💪 ТРЕНИРОВКИ", () => { screen = "tstats"; render(); }) + B("⬅", () => { screen = "set"; tab = "set"; render(); }));
+  const mm=monthMoney(today().slice(0,7));
+  const recent=S.runs.filter(r=>r.day>=addDays(today(),-6)&&r.day<=today()&&r.routine==="УТРО");
+  const tk=T("tasks").filter(t=>t.day>=addDays(today(),-6)&&t.day<=today());
+  const workouts=new Set(T("set_logs").filter(r=>r.day>=addDays(today(),-6)&&r.day<=today()&&Number(r.reps)>0).map(r=>r.day)).size;
+  const checks=S.runs.filter(r=>r.day.startsWith(today().slice(0,7))).flatMap(r=>r.steps||[]).map(st=>st.showerChecks).filter(Boolean);
+  const count=k=>checks.length?checks.filter(c=>c[k]).length:"—";
+  const line=(label,value)=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0"><span>'+esc(label)+'</span><strong>'+esc(String(value))+'</strong></div>';
+  const fold=(label,html)=>'<details style="margin:14px 0;padding:12px;background:#1c1c1c;border-radius:12px"><summary style="cursor:pointer">'+label+'</summary>'+html+'</details>';
+  shell('<div class="title">📊 СТАТИСТИКА</div><div class="sec">💰 '+MON[+today().slice(5,7)-1]+'</div>'+
+    line("Доход",fmtRub(mm.e+mm.t))+line("Расходы",fmtRub(mm.spend))+line("Остаток",fmtRub(mm.net))+line("Смен",mm.n)+
+    '<div class="sec">💪 ЗДОРОВЬЕ · 7 ДНЕЙ</div>'+line("Тренировки (дни)",workouts)+
+    '<div class="sec">🚿 УХОД · МЕСЯЦ</div>'+line("Контрастные циклы",checks.length?checks.reduce((n,c)=>n+["cold1","cold2","cold3"].filter(k=>c[k]).length,0):"—")+line("🦷 Зубы",count("teeth"))+line("🧴 Волосы",count("hair"))+line("Ретиналь",count("retil"))+
+    '<div class="sec">📈 ЭФФЕКТИВНОСТЬ · 7 ДНЕЙ</div>'+line("Утренние ритуалы (записи)",recent.length)+line("Задачи",tk.filter(t=>t.done).length+"/"+tk.length)+
+    fold("Привычки · неделя",renderHabitWeek())+
+    fold("🚭 Никотин / 🔎 Найти своё",progressProgramsHtml())+
+    fold("Отказ от привычек",habits().filter(h=>h.active!==0&&h.kind==="quit").map(h=>line(h.name,quitDays(h)+" дн. · рекорд "+quitBest(h))).join(""))+
+    fold("История финансов",rows.map(r=>B(r.yy+" · "+r.n+" см. · "+fmtN(r.net)+"₽",()=>{tab="work";screen="work";wv={v:"rmenu",yy:r.yy};render();})).join(""))+
+    fold("Привычки за всё время",'<div class="pre">'+all.join("\n")+'</div>')+
+    fold("Расходы по категориям",rows.map(r=>line(r.yy,spendByCat(r.yy)||"—")).join(""))+
+    B("📊💪 ТРЕНИРОВКИ",()=>{screen="tstats";render();})+B("⬅",()=>{screen="set";tab="set";render();}));
   document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => _acts[+b.dataset.a]());
   document.getElementById("weekprev").onclick = () => { habitWeekOffset--; renderStats(); };
   document.getElementById("weeknext").onclick = () => { habitWeekOffset++; renderStats(); };
