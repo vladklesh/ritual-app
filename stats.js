@@ -5,12 +5,12 @@ const lastN = (n) => [...Array(n).keys()].map(k => addDays(today(), -k));
 // ---------------------------------------------------------------- привычки
 function logIndex() {                            // habit_id → {yes:Set, no:Set}
   const m = {};
-  T("habit_logs").forEach(r => { const o = m[r.habit_id] = m[r.habit_id] || {yes: new Set(), no: new Set(), first: r.day}; (r.status === "yes" ? o.yes : o.no).add(r.day); if (r.day < o.first) o.first = r.day; });
+  T("habit_logs").filter(r=>!r.autoMissed && ["yes","no"].includes(r.status)).forEach(r => { const o = m[r.habit_id] = m[r.habit_id] || {yes: new Set(), no: new Set(), first: r.day}; (r.status === "yes" ? o.yes : o.no).add(r.day); if (r.day < o.first) o.first = r.day; });
   return m;
 }
 function habitStat(o) {
   if (!o) return {streak: 0, y7: 0, n7: 0, y30: 0, best: 0, yAll: 0, nAll: 0, first: null};
-  let d = o.yes.has(today()) ? today() : addDays(today(), -1), streak = 0;
+  let d = o.yes.has(today()) || o.no.has(today()) ? today() : addDays(today(), -1), streak = 0;
   while (o.yes.has(d)) { streak++; d = addDays(d, -1); }
   const c = (s, n) => lastN(n).filter(x => s.has(x)).length;
   const days = [...o.yes].sort(); let best = 0, run = 0, prev = null;
@@ -32,7 +32,7 @@ const quitBest = h => Math.max(T("quit_log").filter(r => r.habit_id === h.id).re
 
 function statsText() {
   const L = ["📊 СТАТИСТИКА", ""], idx = logIndex();
-  const runs = S.runs.filter(r => r.day >= addDays(today(), -6));
+  const runs = S.runs.filter(r => r.day >= addDays(today(), -6) && r.day <= today() && r.routine === "УТРО");
   if (runs.length) L.push(`📱 Утро в приложении: ${runs.length} запусков за 7 дн., до конца ${runs.filter(r => r.full).length}`, "");
   L.push(`☀ Утро полностью: ${morningCompleteDays(7)}/7 за неделю, ${morningCompleteDays(30)}/30 за месяц`, "");
   const hs = habits().filter(h => h.active !== 0 && ["daily", "evening"].includes(h.kind) && !SPECIAL.includes(h.name) && !h.on_date);
@@ -62,13 +62,13 @@ function historyRows() {
   const days = [].concat(T("work_days").map(w => w.day), T("spend_log").map(r => r.day), T("set_logs").map(r => r.day), T("habit_logs").map(r => r.day)).filter(Boolean).sort();
   if (!days.length) return [];
   const y0 = +days[0].slice(0, 4), y1 = +today().slice(0, 4), out = [];
-  const trainDays = {}; T("set_logs").forEach(r => { (trainDays[r.day.slice(0, 4)] = trainDays[r.day.slice(0, 4)] || new Set()).add(r.day); });
+  const trainDays = {}; T("set_logs").filter(r=>Number(r.reps)>0).forEach(r => { (trainDays[r.day.slice(0, 4)] = trainDays[r.day.slice(0, 4)] || new Set()).add(r.day); });
   for (let y = y1; y >= y0; y--) {
     const yy = String(y), ws = T("work_days").filter(w => w.day.startsWith(yy) && (w.hours != null || w.earned != null));
     const e = ws.reduce((s, w) => s + (w.earned || 0), 0), t0 = ws.reduce((s, w) => s + (w.tips || 0), 0), h = ws.reduce((s, w) => s + (w.hours || 0), 0);
     const shop = T("shop_inc").filter(r => r.day.startsWith(yy)).reduce((s, r) => s + (r.amount || 0), 0);
     const sp = T("spend_log").filter(r => r.day.startsWith(yy)).reduce((s, r) => s + (r.amount || 0), 0);
-    const hl = T("habit_logs").filter(r => r.day.startsWith(yy));
+    const hl = T("habit_logs").filter(r => r.day.startsWith(yy) && !r.autoMissed);
     out.push({yy, n: ws.length, h, e, t: t0 + shop, sp, net: e + t0 + shop - sp, train: trainDays[yy] ? trainDays[yy].size : 0, yes: hl.filter(r => r.status === "yes").length, no: hl.filter(r => r.status === "no").length});
   }
   return out;
@@ -87,7 +87,7 @@ function renderHabitWeek() {
   const header = '<tr><th>ПРИВЫЧКА</th>' + dates.map((d,i) => '<th>' + days[i] + '<br>' + d.slice(8) + '</th>').join('') + '</tr>';
   const rows = hs.map(h => '<tr><td>' + esc(h.name.split("\n")[0].slice(0,24)) + '</td>' + dates.map(d => {
     if (d > today() || (h.on_date && h.on_date !== d) || (h.name === TRAINING && dObj(d).getDay() === 0)) return '<td>·</td>';
-    const st = statusMap(d)[h.id], sign = st === "yes" ? "✅" : st === "no" ? "❌" : "—";
+    const st = statusMap(d)[h.id], auto = T("habit_logs").some(r=>r.day===d&&r.habit_id===h.id&&r.autoMissed), sign = auto ? "—" : st === "yes" ? "✅" : st === "no" ? "❌" : "—";
     return '<td><button class="habit-cell" data-h="' + h.id + '" data-d="' + d + '">' + sign + '</button></td>';
   }).join('') + '</tr>').join('');
   return '<div class="sec">СТАТИСТИКА 📊</div><div class="acts"><button id="weekprev">←</button><span>' + monday + ' — ' + dates[6] + '</span><button id="weeknext">→</button></div><div class="habit-week-scroll" style="overflow-x:auto"><table class="tbl habit-week">' + header + rows + '</table></div><div class="dim">Нажми: — → ✅ → ❌ → —.</div>';
@@ -147,12 +147,13 @@ function renderStats() {
   document.querySelectorAll(".habit-cell").forEach(b => b.onclick = () => {
     const h = habits().find(x => String(x.id) === b.dataset.h), d = b.dataset.d;
     if (!h || d > today()) return;
-    const old = statusMap(d)[h.id];
+    const old = T("habit_logs").some(r=>r.day===d&&r.habit_id===h.id&&r.autoMissed) ? null : statusMap(d)[h.id];
     const next = old === "yes" ? "no" : old === "no" ? null : "yes";
     const body = document.getElementById("body");
     const weekScroll = b.closest(".habit-week-scroll");
     const top = body ? body.scrollTop : 0, left = weekScroll ? weekScroll.scrollLeft : 0;
     setStatus(h.id, next, d);
+    const manual=T("habit_logs").find(r=>r.day===d&&r.habit_id===h.id); if(manual&&manual.autoMissed){delete manual.autoMissed;save();}
     b.textContent = next === "yes" ? "✅" : next === "no" ? "❌" : "—";
     b.blur();
     if (body) body.scrollTop = top;
