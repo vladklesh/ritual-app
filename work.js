@@ -179,7 +179,7 @@ function monthMoney(ym) {
 }
 function reportText(ym) {
   const m = monthMoney(ym), name = MON[+ym.slice(5, 7) - 1];
-  return [`💼 ${name} ${ym.slice(0, 4)}`, `СМЕН: ${m.n}   — ОТДЫХ: ${m.chill} ДН.`, `➕ ${fmtRub(m.e)}`, `🎁 ${fmtRub(m.t)}`, `➖ ${fmtRub(m.spend)}`, `ЧИСТЫЙ 💰 ${fmtRub(m.net)}`].join("\n");
+  return [`💼 ${name} ${ym.slice(0, 4)}`, `СМЕН: ${m.n}   — ОТДЫХ: ${m.chill} ДН.`, `➕ ${fmtRub(m.e)}`, `🎁 ${fmtRub(m.t)}`, `💰 ОБЩИЙ ДОХОД: ${fmtRub(Number(m.e)+Number(m.t))}`, `➖ ${fmtRub(m.spend)}`, `ЧИСТЫЙ 💰 ${fmtRub(m.net)}`].join("\n");
 }
 function yearText(yy) {
   const L = [`🗓 ${yy}`, "МЕС · СМЕН · СТАВКА+БОНУСЫ − ТРАТЫ = ИТОГО"], tot = {n: 0, e: 0, t: 0, spend: 0, net: 0, chill: 0};
