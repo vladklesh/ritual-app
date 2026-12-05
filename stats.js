@@ -95,13 +95,17 @@ function renderHabitWeek() {
 function progressProgramsHtml() {
   const nr=T("nicotine_reviews").slice().sort((a,b)=>a.day.localeCompare(b.day));
   const dr=T("discover_reviews").slice().sort((a,b)=>a.day.localeCompare(b.day));
-  const weeks=[...new Set(nr.map(r=>nicotineWeek(r.day)))].filter(w=>w>=0&&w<8).sort((a,b)=>a-b);
+  const weeks=[...new Set(nr.map(r=>nicotineWeek(r.day)))].filter(w=>w>=0).sort((a,b)=>a-b);
   const nicotine=weeks.map(w=>{
-    const records=nr.filter(r=>nicotineWeek(r.day)===w);
-    const total=records.reduce((a,r)=>a+Number(r.ml||0),0);
-    const avg=records.reduce((a,r)=>a+Number(r.craving||0),0)/records.length;
-    return "НЕДЕЛЯ "+(w+1)+": "+total.toFixed(1)+" мл за "+records.length+"/7 дн. · тяга "+avg.toFixed(1)+"/10 · ориентир "+NICOTINE_LIMITS[w]+" мл/7 дн.";
+    const records=nr.filter(r=>nicotineWeek(r.day)===w&&r.ml!=null&&Number.isFinite(Number(r.ml)));
+    const total=records.reduce((a,r)=>a+Number(r.ml),0);
+    const rated=records.filter(r=>r.craving!=null&&Number.isFinite(Number(r.craving)));
+    const avg=rated.length?(rated.reduce((a,r)=>a+Number(r.craving),0)/rated.length).toFixed(1):"—";
+    const target=records.reduce((a,r)=>a+nicotineDailyTarget(r.day),0);
+    return "НЕДЕЛЯ "+(w+1)+": "+total.toFixed(1)+" мл за "+records.length+"/7 дн. · тяга "+avg+"/10 · ориентир за отмеченные дни "+target.toFixed(1)+" мл";
   });
+  const january=nr.filter(r=>r.day>="2027-01-01"&&r.day<=today()&&r.ml===0&&r.first==="none");
+  nicotine.push("Подтверждённые дни без вейпа с 1 января: "+january.length);
   const grouped={};
   dr.forEach(r=>{const k=r.topic||"Другое";(grouped[k]||(grouped[k]=[])).push(r);});
   const ranked=Object.entries(grouped).map(([k,rs])=>({
@@ -111,7 +115,7 @@ function progressProgramsHtml() {
   })).sort((a,b)=>(b.interest+b.satisfaction)-(a.interest+a.satisfaction));
   const interests=ranked.map(r=>r.k+": интерес "+r.interest.toFixed(1)+"/5 · после "+r.satisfaction.toFixed(1)+"/5 · повторить "+r.repeat+"/"+r.n);
   const next=dr.length>=14?"14/14: выбери 1–2 направления из рейтинга и составь новый цикл. Автоматически новый цикл не создаётся.":"Оценено "+dr.length+"/14 экспериментов. Следующий цикл — после завершения текущего.";
-  return '<div class="sec">🚭 СВОБОДА ОТ НИКОТИНА</div><div class="pre">'+esc(nicotine.join("\\n")||"Пока нет записей")+'</div>'+
+  return '<div class="sec">🚭 ПЕРЕЗАГРУЗКА 90</div><div class="pre">'+esc(nicotine.join("\n")||"Пока нет записей")+'</div>'+
     '<div class="dim">Неполные недели не сравнивай с полным недельным лимитом. Уменьшение мл не гарантирует пропорционального снижения усвоенного никотина.</div>'+
     '<div class="sec">🔎 НАЙТИ СВОЁ · РЕЙТИНГ</div><div class="pre">'+esc(interests.join("\\n")||"Пока нет оценок")+'</div>'+
     '<div class="dim">'+esc(next)+'</div>';
