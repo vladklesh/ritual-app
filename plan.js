@@ -1,14 +1,28 @@
+"use strict";
 function halfHourSelects(root, ids){
   ids.forEach(id=>{
     const old=root.querySelector("#"+id); if(!old)return;
     const value=old.value, select=document.createElement("select");
     select.id=id; select.className=old.className; select.style.cssText=old.style.cssText;
+    select.style.width="100%";select.style.minWidth="0";select.style.fontSize="16px";select.style.padding="10px";select.style.background="#292929";select.style.color="white";
     select.setAttribute("aria-label",old.getAttribute("aria-label")||"Время");
     const values=Array.from({length:48},(_,i)=>m2hm(i*30));
     if(value&&!values.includes(value))values.push(value);
     values.sort().forEach(v=>{const opt=document.createElement("option");opt.value=v;opt.textContent=v;select.appendChild(opt);});
     select.value=value||"00:00";old.replaceWith(select);
   });
+  if(ids.length===2){
+    const start=root.querySelector("#"+ids[0]),end=root.querySelector("#"+ids[1]);
+    if(start&&end){
+      const reorder=()=>{const f=hm2m(start.value),v=end.value;
+        const opts=Array.from(end.options);
+        const offset=o=>((hm2m(o.value)-f+1440)%1440||1440);
+        opts.sort((a,b)=>offset(a)-offset(b)).forEach(o=>{o.textContent=o.value+(hm2m(o.value)<=f?" (+1 день)":"");end.appendChild(o);});
+        end.value=v;
+      };
+      start.addEventListener("change",reorder);reorder();
+    }
+  }
 }
 function intervalLabel(n){return [Math.floor(n/60)?Math.floor(n/60)+" ч":"",n%60?n%60+" мин":""].filter(Boolean).join(" ")||"0 мин";}
 "use strict";
@@ -297,12 +311,14 @@ function openShiftEv(e0, day, at) {             // смена (и дорога):
     <label class="ev-label">КОМПАНИЯ</label><select id="sp">${T("work_places").map(p=>`<option value="${p.id}" ${p.id===w?.place_id?"selected":""}>${esc(p.name)}</option>`).join("")}</select><label class="ev-label">ОПИСАНИЕ</label><textarea id="st" rows="2">${esc(w?.note||"")}</textarea>
     <input type="date" id="sd" value="${e.day}" style="margin-top:8px">
     <div class="r2"><input type="time" id="sf" value="${m2hm(e.from)}"><input type="time" id="stt" value="${m2hm(e.to % 1440)}"></div>
-    <div class="dim">КОНЕЦ РАНЬШЕ НАЧАЛА = СЛЕДУЮЩИЙ ДЕНЬ · ${gnum(Math.ceil((e.to - e.from) / 60 - 1e-9))} Ч</div>
+    <div class="dim" id="shiftDuration"></div>
 <button class="btn" id="sopen">💵 СУММА, БОНУСЫ, ЗП</button>
     <div class="acts"><button id="sdel">🗑</button><button id="scl">✕</button><button id="sok">✅</button></div></div>`;
   document.body.appendChild(sh);
   halfHourSelects(sh,["sf","stt"]);
   const g = i => sh.querySelector("#" + i);
+  const paintShiftDuration=()=>{const f=hm2m(g("sf").value),t=hm2m(g("stt").value);g("shiftDuration").textContent=intervalLabel((t-f+1440)%1440||1440)+(t<=f?" · окончание на следующий день":"");};
+  g("sf").addEventListener("change",paintShiftDuration);g("stt").addEventListener("change",paintShiftDuration);paintShiftDuration();
   sh.onclick = ev => { if (ev.target === sh) sh.remove(); };
   g("scl").onclick = () => sh.remove();
   g("sopen").onclick = () => { sh.remove(); tab = screen = "work"; wv = {v: "shift", id: e.work}; render(); };
