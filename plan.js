@@ -1,3 +1,16 @@
+function halfHourSelects(root, ids){
+  ids.forEach(id=>{
+    const old=root.querySelector("#"+id); if(!old)return;
+    const value=old.value, select=document.createElement("select");
+    select.id=id; select.className=old.className; select.style.cssText=old.style.cssText;
+    select.setAttribute("aria-label",old.getAttribute("aria-label")||"Время");
+    const values=Array.from({length:48},(_,i)=>m2hm(i*30));
+    if(value&&!values.includes(value))values.push(value);
+    values.sort().forEach(v=>{const opt=document.createElement("option");opt.value=v;opt.textContent=v;select.appendChild(opt);});
+    select.value=value||"00:00";old.replaceWith(select);
+  });
+}
+function intervalLabel(n){return [Math.floor(n/60)?Math.floor(n/60)+" ч":"",n%60?n%60+" мин":""].filter(Boolean).join(" ")||"0 мин";}
 "use strict";
 // ================================================================== ПЛАНИРОВЩИК (как Google Календарь, но внутри приложения)
 const PCOL = ["#16845b", "#d97721", "#c13e58", "#3975e5", "#b79a20", "#8953ce", "#64748b"];
@@ -230,6 +243,7 @@ function openFact() {
     '<div class="ev-spheres" id="qsphere">'+CATS.map(c => '<button data-k="'+c.k+'" title="'+c.nm+'" aria-label="'+c.nm+'" style="--sphere-color:'+c.c+'">'+c.ic+'</button>').join("")+'</div>' +
     '<div class="acts"><button id="qclose">✕</button><button id="qsave">✅</button></div></div>';
   document.body.appendChild(w);
+  halfHourSelects(w,["qtime","qto"]);
   let sphere = CATS[0];
   const paint = () => w.querySelectorAll("[data-k]").forEach(b => b.classList.toggle("on", b.dataset.k === sphere.k));
   paint();
@@ -287,6 +301,7 @@ function openShiftEv(e0, day, at) {             // смена (и дорога):
 <button class="btn" id="sopen">💵 СУММА, БОНУСЫ, ЗП</button>
     <div class="acts"><button id="sdel">🗑</button><button id="scl">✕</button><button id="sok">✅</button></div></div>`;
   document.body.appendChild(sh);
+  halfHourSelects(sh,["sf","stt"]);
   const g = i => sh.querySelector("#" + i);
   sh.onclick = ev => { if (ev.target === sh) sh.remove(); };
   g("scl").onclick = () => sh.remove();
@@ -378,11 +393,12 @@ function openEv(id, day, from) {
   w.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { rule = b.dataset.r; paint(); });
   w.querySelectorAll("[data-q]").forEach(b => b.onclick = () => {
     const f = hm2m(g("ef").value); if (f == null) return;
-    g("eto").value = m2hm((f + +b.dataset.q) % 1440);
+    const v=m2hm((f + +b.dataset.q) % 1440), el=g("eto"); if(el.options&&!Array.from(el.options).some(o=>o.value===v))el.add(new Option(v,v)); el.value=v;
   });
+  halfHourSelects(w,["ef","eto"]);
   const durationSelect = g("evduration");
-  const syncDuration = () => { const f=hm2m(g("ef").value), t=hm2m(g("eto").value); const n=f==null||t==null?0:((t-f+1440)%1440||1440); durationSelect.value=n===30||n===60?String(n):""; };
-  durationSelect.onchange = () => { const f=hm2m(g("ef").value); if(f==null){syncDuration();return;} let n=Number(durationSelect.value); if(durationSelect.value==="custom"){const v=prompt("Длительность в минутах","90"); if(v===null){syncDuration();return;} n=Number(v); } if(!Number.isInteger(n)||n<1||n>1440){syncDuration();return;} g("eto").value=m2hm((f+n)%1440); syncDuration(); };
+  const syncDuration = () => { const f=hm2m(g("ef").value), t=hm2m(g("eto").value); const n=f==null||t==null?0:((t-f+1440)%1440||1440); durationSelect.options[0].textContent=intervalLabel(n); durationSelect.value=""; };
+  durationSelect.onchange = () => { const f=hm2m(g("ef").value); if(f==null){syncDuration();return;} let n=Number(durationSelect.value); if(durationSelect.value==="custom"){const v=prompt("Длительность в минутах (кратно 30)","90"); if(v===null){syncDuration();return;} n=Number(v); } if(!Number.isInteger(n)||n<30||n>1440||n%30!==0){syncDuration();return;} const v=m2hm((f+n)%1440), el=g("eto"); if(!Array.from(el.options).some(o=>o.value===v))el.add(new Option(v,v)); el.value=v; syncDuration(); };
   g("ef").addEventListener("change",syncDuration); g("eto").addEventListener("change",syncDuration); w.querySelectorAll("[data-q]").forEach(b=>b.addEventListener("click",syncDuration)); syncDuration();
   const scope = (q, one, all) => {                       // для повторяющегося дела: только это или все следующие
     const s = document.createElement("div"); s.className = "sheet";
