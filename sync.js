@@ -65,6 +65,29 @@ async function pullHealthSleep() {
   S.sync.sleepAt=Date.now();save();
 }
 
+function reconcileShopBookings(data) {
+  if (!data || data.version !== 1 || !Array.isArray(data.rows)) throw new Error("BOOKINGS FORMAT");
+  const rows = data.rows.map(r => {
+    if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(r.day) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(r.time)) throw new Error("BOOKINGS DATE");
+    const d = new Date(r.day+"T00:00:00Z");
+    if (!Number.isFinite(+d) || d.toISOString().slice(0,10)!==r.day) throw new Error("BOOKINGS DAY");
+    return {day:r.day,from:hm2m(r.time)};
+  });
+  const old = T("plan").filter(e=>e.shopBooking===true), used=new Set(), next=[];
+  for(const r of rows){
+    const e=old.find(x=>!used.has(x.id)&&x.day===r.day&&x.from===r.from);
+    if(e){used.add(e.id);next.push(e);}
+    else {const item={id:nextId("plan"),day:r.day,from:r.from,to:r.from+15,title:"📦",color:"#d97721",sph:"j",nopomo:true,shopBooking:true};T("plan").push(item);next.push(item);}
+  }
+  S.db.plan=T("plan").filter(e=>e.shopBooking!==true).concat(next);
+}
+async function pullShopBookings(){
+  const data=await ghGetJson("shop-bookings.json");
+  if(data===null)throw new Error("BOOKINGS NOT FOUND");
+  reconcileShopBookings(data);
+  S.sync.bookingsAt=Date.now();
+}
+
 async function syncNow(manual, shopOnly) {         // shop bot — при каждом открытии (не чаще раза в 20 мин), копия — раз в день
   if (syncBusy || !S.gh || !S.gh.token) return;
   syncBusy = true; S.sync = S.sync || {};
@@ -79,6 +102,7 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
       S.sync.shopErr = null;
     } catch (e) { S.sync.shopErr = String(e.message || e).slice(0,80); }
     try { await pullHealthSleep(); S.sync.sleepErr=null; } catch(e) { S.sync.sleepErr=String(e.message||e).slice(0,80); }
+    try { await pullShopBookings(); S.sync.bookingsErr=null; } catch(e) { S.sync.bookingsErr=String(e.message||e).slice(0,80); }
     try { await pullInbox(); daykNormalizePlan(); daykPlanTomorrow(); S.sync.inboxErr = null; }
     catch (e) { S.sync.inboxErr = String(e.message || e).slice(0,80); }
     try { await pushReviewOutbox(); S.sync.reviewErr = null; }
