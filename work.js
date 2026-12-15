@@ -522,7 +522,28 @@ function payStart() {
 }
 function otherQ(st) {
   const L = st.others.length ? "ЕЩЁ КТО-ТО? (ЧУЖИЕ: " + st.others.map(o => `${o[0].toUpperCase()} ${fmtN(o[1])}₽`).join(", ") + ")" : `ПРИШЛО ${fmtN(st.gross_all)}₽\nЕСТЬ ДЕНЬГИ ДРУГОГО ЧЕЛОВЕКА?`;
-  sheetOf(b => `<div class="stt">${esc(L)}</div><div class="acts">${b("✅ ДА", () => { closeTop(); otherAdd(st); })}${b("❌ НЕТ", () => { closeTop(); payFinalize(st); payBegin(st); })}</div>`);
+  sheetOf(b => `<div class="stt">${esc(L)}</div><div class="acts">${b("✅ ДА", () => { closeTop(); otherAdd(st); })}${b("❌ НЕТ", () => { closeTop(); payFinalize(st); payBegin(st); })}</div><div style="margin-top:10px">${b("📅 ЗНАЮ, ПО КАКОЕ ЧИСЛО", () => { closeTop(); payThrough(st); })}</div>`);
+}
+function payThrough(st) {
+  const rows=unpaidRows(st.place).filter(w=>w.day<=today());
+  const dates=[...new Set(rows.map(w=>w.day))].reverse();
+  if(!dates.length)return toast("НЕТ СМЕН");
+  choose("ПО КАКОЕ ЧИСЛО ВКЛЮЧИТЕЛЬНО?",dates.map(day=>[ddmm(day)+"."+day.slice(0,4)+" · "+fmtRub(rows.filter(w=>w.day<=day).reduce((n,w)=>n+due(w),0)),()=>{
+    closeTop();
+    st.sel=rows.filter(w=>w.day<=day).map(w=>w.id);
+    payFinalize(st);
+    const own=rows.filter(w=>st.sel.includes(w.id)).reduce((n,w)=>n+due(w),0);
+    const diff=Math.round((st.net-own)*100)/100;
+    if(diff<=0){payBegin(st);return;}
+    choose("МОИ: "+fmtRub(own)+"\nРАЗНИЦА: "+fmtRub(diff)+"\nЭТО ЧУЖИЕ ДЕНЬГИ?",[
+      ["ДА, УКАЗАТЬ ИМЯ",()=>{closeTop();askText("ИМЯ ЧЕЛОВЕКА?",n=>{
+        if(!n.trim())return false;
+        st.others.push([n.trim().slice(0,40),diff,"Расчёт по "+day]);
+        payFinalize(st);setTimeout(()=>payBegin(st),30);return true;
+      });}],
+      ["НЕТ / НЕ УВЕРЕН",()=>{closeTop();otherQ(st);}]
+    ]);
+  }]));
 }
 function otherAdd(st) {
   askText("ИМЯ ЧЕЛОВЕКА?", n => {
