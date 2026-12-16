@@ -162,7 +162,9 @@ function workedForMoney(w) {
   if(w.paid_on || w.src || kvGet("endok:"+w.id)==="1") return true;
   return w.day < today() && (w.tips != null || (w.hours != null && w.earned != null && !!w.t_from && !!w.t_to && shiftEnd(w) <= new Date()));
 }
-function dayBonus(day) { return T("work_days").filter(w=>w.day===day && workedForMoney(w)).reduce((a,w)=>a+(w.tips||0),0)+T("shop_inc").filter(r=>r.day===day).reduce((a,r)=>a+(r.amount||0),0)+(Number(S.dayBonusAdjust?.[day])||0); }
+function jjAccrued(prefix) { return S.sync?.bonusAt ? (S.db.shop_bonus||[]).filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
+function jjFact(prefix) { return prefix.slice(0,7)<"2026-11" && prefix.length>=7 ? null : prefix.length===4 && prefix<"2026" ? null : S.sync?.shopAt ? T("shop_inc").filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
+function dayBonus(day) { return T("work_days").filter(w=>w.day===day && workedForMoney(w)).reduce((a,w)=>a+(w.tips||0),0)+(Number(S.dayBonusAdjust?.[day])||0); }
 function monthMoney(ym) {
   const a = ym + "-01", b = ymAdd(ym, 1) + "-01";
   const ws = T("work_days").filter(w => w.day >= a && w.day < b && (w.hours != null || w.earned != null) && workedForMoney(w));
@@ -179,7 +181,7 @@ function monthMoney(ym) {
 }
 function reportText(ym) {
   const m = monthMoney(ym), name = MON[+ym.slice(5, 7) - 1];
-  return [`💼 ${name} ${ym.slice(0, 4)}`, `СМЕН: ${m.n}   — ОТДЫХ: ${m.chill} ДН.`, `➕ ${fmtRub(m.e)}`, `🎁 ${fmtRub(m.t)}`, `💰 ОБЩИЙ ДОХОД: ${fmtRub(Number(m.e)+Number(m.t))}`, `➖ ${fmtRub(m.spend)}`, `ЧИСТЫЙ 💰 ${fmtRub(m.net)}`].join("\n");
+  return [`💼 ${name} ${ym.slice(0, 4)}`, `СМЕН: ${m.n}   — ОТДЫХ: ${m.chill} ДН.`, `➕ ${fmtRub(m.e)}`, `🎁 БОНУС ЖЖ: ${jjAccrued(ym)==null?"—":fmtRub(jjAccrued(ym))}`, `💰 БОНУС ФАКТ: ${jjFact(ym)==null?"—":fmtRub(jjFact(ym))}`, `ЧАЕВЫЕ: ${fmtRub(m.t-(jjFact(ym)||0))}`, `💰 ОБЩИЙ ДОХОД: ${fmtRub(Number(m.e)+Number(m.t))}`, `➖ ${fmtRub(m.spend)}`, `ЧИСТЫЙ 💰 ${fmtRub(m.net)}`].join("\n");
 }
 function yearText(yy) {
   const L = [`🗓 ${yy}`, "МЕС · СМЕН · СТАВКА+БОНУСЫ − ТРАТЫ = ИТОГО"], tot = {n: 0, e: 0, t: 0, spend: 0, net: 0, chill: 0};
@@ -630,7 +632,7 @@ function wRmenu() {
 }
 function paymentDetails(ym) {
   const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym && workedForMoney(w) && w.earned!=null).sort((a,b)=>a.day.localeCompare(b.day));
-  for(const day of new Set([...T("shop_inc").map(r=>r.day),...Object.keys(S.dayBonusAdjust||{})])) if(day.slice(0,7)===ym&&!rows.some(w=>w.day===day)) rows.push({day,bonusOnly:true});
+  for(const day of new Set([...T("shop_inc").map(r=>r.day),...(S.db.shop_bonus||[]).map(r=>r.day),...Object.keys(S.dayBonusAdjust||{})])) if(day.slice(0,7)===ym&&!rows.some(w=>w.day===day)) rows.push({day,bonusOnly:true});
   const occupied=new Set(T("work_days").map(w=>w.day));
   const firstRecorded=T("work_days").map(w=>w.day).filter(Boolean).sort()[0];
   const start=firstRecorded && firstRecorded>ym+"-01"?firstRecorded:ym+"-01";
@@ -641,7 +643,7 @@ function paymentDetails(ym) {
   paymentDetails.rows=rows;
   const total=paid=>fmtRub(rows.filter(w=>!w.rest&&!w.bonusOnly&&!!w.paid_on===paid).reduce((s,w)=>s+due(w),0));
   const money=v=>v==null?"—":esc(fmtRub(v));
-  return '<div class="work-pay-totals">🟢 = '+esc(total(true))+'　🟠 '+esc(total(false))+'</div><div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонусы</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>w.rest?'<tr class="rest" style="background:#842b32;color:#fff"><td>'+esc(ddmm(w.day))+'</td><td>Отдых</td><td>—</td><td>—</td><td>—</td></tr>':'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td><td>'+esc(wplace(w).name)+(w.note?'<br>'+esc(w.note):'')+'</td><td>'+money(w.earned)+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody></table></div>';
+  return '<div class="work-pay-totals">🟢 = '+esc(total(true))+'　🟠 '+esc(total(false))+'</div><div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Чаевые</th><th>Бонус</th><th>Бонус факт</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>w.rest?'<tr class="rest" style="background:#842b32;color:#fff"><td>'+esc(ddmm(w.day))+'</td><td>Отдых</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td></tr>':'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td><td>'+esc(wplace(w).name)+(w.note?'<br>'+esc(w.note):'')+'</td><td>'+money(w.earned)+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td>'+money(jjAccrued(w.day))+'</td><td>'+money(jjFact(w.day))+'</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody></table></div>';
 }
 function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); bindPaymentDetails(); }
 function bindPaymentDetails() { document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w||!["tips","exp"].includes(k))return;askText((k==="tips"?"ОБЩИЕ БОНУСЫ":"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.dayBonusAdjust=S.dayBonusAdjust||{};S.dayBonusAdjust[w.day]=(Number(S.dayBonusAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
@@ -656,22 +658,22 @@ function wYear() {
     const bonus=x.t-shop;
     const received=paid+bonus+shop, balance=received-x.spend;
     const raw=kvGet("deposit-month:"+ym), saved=raw==null||raw===""?null:Number(raw);
-    rows.push({ym,m,x,paid,shop,bonus,received,balance,saved});
+    rows.push({ym,m,x,paid,shop,bonus,received,balance,saved,accrued:jjAccrued(ym),fact:jjFact(ym)});
   }
   const cell=(v)=>'<td style="padding:8px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid #333">'+(v==null?"—":fmtN(v))+'</td>';
   const total=k=>rows.reduce((a,r)=>a+Number(r[k]||0),0);
   const elapsed=rows.filter(r=>!r.future), known=elapsed.filter(r=>r.saved!=null), saved=total("saved");
-  const head=["Мес","Доход*","Расход","Остаток*","Отложено","Цель","± 200 тыс."];
+  const head=["Мес","Бонус","Бонус факт","Доход*","Расход","Остаток*","Отложено","Цель","± 200 тыс."];
   const delta=n=>n==null?"—":(n>=target?"+":"−")+fmtN(Math.abs(n-target));
   let html='<div class="pre">🗓 '+esc(yy)+' · ЦЕЛЬ 200 000 ₽ / МЕС</div><div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr>'+head.map(h=>'<th style="padding:8px 3px;text-align:right">'+h+'</th>').join("")+'</tr></thead><tbody>';
   for(const r of rows){
-    if(r.future){html+="<tr><td>"+esc(MON[r.m-1].slice(0,3))+"</td>"+cell(null).repeat(6)+"</tr>";continue;}
+    if(r.future){html+="<tr><td>"+esc(MON[r.m-1].slice(0,3))+"</td>"+cell(null).repeat(8)+"</tr>";continue;}
     const pct=r.saved==null?"—":Math.round(r.saved/target*100)+"%";
     const color=r.saved==null?"#999":r.saved>=target?"#56c78a":"#e87979";
-    html+='<tr><td>'+esc(MON[r.m-1].slice(0,3))+'</td>'+cell(r.received)+cell(r.x.spend)+cell(r.balance)+cell(r.saved)+'<td style="text-align:right;color:'+color+'">'+B(pct,()=>askText("ФАКТИЧЕСКИ ОТЛОЖЕНО НА ВКЛАД · "+r.ym,t=>{const n=parseSum(t);if(n==null)return false;kvPut("deposit-month:"+r.ym,n);renderWork();return true;}),"btn sm")+'</td><td style="text-align:right;white-space:nowrap;color:'+color+'">'+delta(r.saved)+'</td></tr>';
+    html+='<tr><td>'+esc(MON[r.m-1].slice(0,3))+'</td>'+cell(r.accrued)+cell(r.fact)+cell(r.received)+cell(r.x.spend)+cell(r.balance)+cell(r.saved)+'<td style="text-align:right;color:'+color+'">'+B(pct,()=>askText("ФАКТИЧЕСКИ ОТЛОЖЕНО НА ВКЛАД · "+r.ym,t=>{const n=parseSum(t);if(n==null)return false;kvPut("deposit-month:"+r.ym,n);renderWork();return true;}),"btn sm")+'</td><td style="text-align:right;white-space:nowrap;color:'+color+'">'+delta(r.saved)+'</td></tr>';
   }
-  html+='<tr><th>Итого</th>'+cell(total("received"))+cell(elapsed.reduce((a,r)=>a+r.x.spend,0))+cell(total("balance"))+cell(known.length?saved:null)+'<td style="text-align:right">'+(known.length===elapsed.length&&elapsed.length?(Math.round(saved/(target*elapsed.length)*1000)/10)+"%":"—")+'</td><td style="text-align:right;white-space:nowrap">'+(known.length===elapsed.length&&elapsed.length?((saved-target*elapsed.length>=0?"+":"−")+fmtN(Math.abs(saved-target*elapsed.length))):"—")+'</td></tr></tbody></table></div>';
-  html+='<div class="pre">🏦 Отложено: '+(known.length?fmtRub(saved):"нет данных")+'<br>Цель выполнена: '+known.filter(r=>r.saved>=target).length+' из '+elapsed.length+' мес. · заполнено '+known.length+'<br>Нажми на % для ввода суммы вклада. Итог цели доступен после заполнения всех прошедших месяцев и текущего месяца.<br>* Расчётный поток: ставка по paid_on, бонусы по дате записи, ShopBot по переданной дате. Даты реализации не подтверждены.</div>';
+  html+='<tr><th>Итого</th>'+cell(jjAccrued(yy))+cell(jjFact(yy))+cell(total("received"))+cell(elapsed.reduce((a,r)=>a+r.x.spend,0))+cell(total("balance"))+cell(known.length?saved:null)+'<td style="text-align:right">'+(known.length===elapsed.length&&elapsed.length?(Math.round(saved/(target*elapsed.length)*1000)/10)+"%":"—")+'</td><td style="text-align:right;white-space:nowrap">'+(known.length===elapsed.length&&elapsed.length?((saved-target*elapsed.length>=0?"+":"−")+fmtN(Math.abs(saved-target*elapsed.length))):"—")+'</td></tr></tbody></table></div>';
+  html+='<div class="pre">🏦 Отложено: '+(known.length?fmtRub(saved):"нет данных")+'<br>Цель выполнена: '+known.filter(r=>r.saved>=target).length+' из '+elapsed.length+' мес. · заполнено '+known.length+'<br>Нажми на % для ввода суммы вклада. Итог цели доступен после заполнения всех прошедших месяцев и текущего месяца.<br>* Расчётный поток: ставка по paid_on, бонусы по дате записи, ShopBot по переданной дате. Бонус факт доступен с ноября 2026; ранние выплаты неизвестны. Начисления не входят в доход.</div>';
   W(html+B("⬅",()=>wgo("rmenu",{yy:wv.yy})));
 }
 
