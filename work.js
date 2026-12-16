@@ -645,7 +645,32 @@ function paymentDetails(ym) {
 }
 function wRep() { W(`<div class="pre">${esc(reportText(wv.ym))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); bindPaymentDetails(); }
 function bindPaymentDetails() { document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w||!["tips","exp"].includes(k))return;askText((k==="tips"?"ОБЩИЕ БОНУСЫ":"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.dayBonusAdjust=S.dayBonusAdjust||{};S.dayBonusAdjust[w.day]=(Number(S.dayBonusAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
-function wYear() { W(`<div class="pre">${esc(yearText(wv.yy))}</div>` + B("⬅", () => wgo("rmenu", {yy: wv.yy}))); }
+function wYear() {
+  const yy=String(wv.yy), target=200000, rows=[];
+  const inMonth=(d,ym)=>typeof d==="string"&&d.slice(0,7)===ym;
+  for(let m=1;m<=12;m++){
+    const ym=yy+"-"+pad(m); if(ym>today().slice(0,7))break;
+    const x=monthMoney(ym);
+    const paid=T("work_days").filter(w=>inMonth(w.paid_on,ym)).reduce((a,w)=>a+Number(w.earned||0),0);
+    const shop=T("shop_inc").filter(r=>inMonth(r.day,ym)).reduce((a,r)=>a+Number(r.amount||0),0);
+    const bonus=x.t-shop;
+    const received=paid+bonus+shop, balance=received-x.spend;
+    const raw=kvGet("deposit-month:"+ym), saved=raw==null||raw===""?null:Number(raw);
+    rows.push({ym,m,x,paid,shop,bonus,received,balance,saved});
+  }
+  const cell=(v)=>'<td style="padding:8px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid #333">'+(v==null?"—":fmtN(v))+'</td>';
+  const total=k=>rows.reduce((a,r)=>a+Number(r[k]||0),0);
+  const known=rows.filter(r=>r.saved!=null), saved=total("saved");
+  const head=["Мес","Смен","Ставка получ.*","Бонусы*","ShopBot*","Доход*","Траты","Остаток*","Отложено ✏️","Цель"];
+  let html='<div class="pre">🗓 '+esc(yy)+' · ЦЕЛЬ 200 000 ₽ / МЕС</div><div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr>'+head.map(h=>'<th style="padding:8px 5px;text-align:right">'+h+'</th>').join("")+'</tr></thead><tbody>';
+  for(const r of rows){
+    const pct=r.saved==null?"—":Math.round(r.saved/target*100)+"%";
+    html+='<tr><td>'+esc(MON[r.m-1].slice(0,3))+'</td>'+cell(r.x.n)+cell(r.paid)+cell(r.bonus)+cell(r.shop)+cell(r.received)+cell(r.x.spend)+cell(r.balance)+'<td style="text-align:right">'+B(r.saved==null?"Ввести":fmtN(r.saved),()=>askText("ФАКТИЧЕСКИ ОТЛОЖЕНО НА ВКЛАД · "+r.ym,t=>{const n=parseSum(t);if(n==null)return false;kvPut("deposit-month:"+r.ym,n);renderWork();return true;}))+'</td><td style="text-align:right;color:'+(r.saved==null?"#999":r.saved>=target?"#56c78a":"#e87979")+'">'+pct+'</td></tr>';
+  }
+  html+='<tr><th>Итого</th>'+cell(rows.reduce((a,r)=>a+r.x.n,0))+cell(total("paid"))+cell(total("bonus"))+cell(total("shop"))+cell(total("received"))+cell(rows.reduce((a,r)=>a+r.x.spend,0))+cell(total("balance"))+cell(known.length?saved:null)+'<td>—</td></tr></tbody></table></div>';
+  html+='<div class="pre">🏦 Отложено: '+(known.length?fmtRub(saved):"нет данных")+'\nМесяцев с данными: '+known.length+'/'+rows.length+'\nЦель выполнена: '+known.filter(r=>r.saved>=target).length+' мес.\nГодовая цель: 2 400 000 ₽\n* Расчётный поток: ставка по paid_on, бонусы по дате записи, ShopBot по переданной дате. Исторические выплаты и даты реализации не подтверждены; остаток не равен вкладу.\n\n'+esc(yearText(yy))+'</div>';
+  W(html+B("⬅",()=>wgo("rmenu",{yy:wv.yy})));
+}
 
 // ---------------------------------------------------------------- смена в 📅 (оранжевая), календарь — главный по времени
 // Смена = одно дело в плане (role "shift", по умолчанию 8 ч, может идти за полночь) + дорога 1 ч туда и 1 ч обратно.
