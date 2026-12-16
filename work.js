@@ -649,7 +649,7 @@ function wYear() {
   const yy=String(wv.yy), target=200000, rows=[];
   const inMonth=(d,ym)=>typeof d==="string"&&d.slice(0,7)===ym;
   for(let m=1;m<=12;m++){
-    const ym=yy+"-"+pad(m); if(ym>today().slice(0,7))break;
+    const ym=yy+"-"+pad(m); if(ym>today().slice(0,7)){rows.push({ym,m,future:true});continue;}
     const x=monthMoney(ym);
     const paid=T("work_days").filter(w=>inMonth(w.paid_on,ym)).reduce((a,w)=>a+Number(w.earned||0),0);
     const shop=T("shop_inc").filter(r=>inMonth(r.day,ym)).reduce((a,r)=>a+Number(r.amount||0),0);
@@ -660,17 +660,18 @@ function wYear() {
   }
   const cell=(v)=>'<td style="padding:8px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid #333">'+(v==null?"—":fmtN(v))+'</td>';
   const total=k=>rows.reduce((a,r)=>a+Number(r[k]||0),0);
-  const known=rows.filter(r=>r.saved!=null), saved=total("saved");
+  const elapsed=rows.filter(r=>!r.future), known=elapsed.filter(r=>r.saved!=null), saved=total("saved");
   const head=["Мес","Доход*","Расход","Остаток*","Цель","± 200 тыс."];
   const delta=n=>n==null?"—":(n>=target?"+":"−")+fmtN(Math.abs(n-target));
   let html='<div class="pre">🗓 '+esc(yy)+' · ЦЕЛЬ 200 000 ₽ / МЕС</div><div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr>'+head.map(h=>'<th style="padding:8px 3px;text-align:right">'+h+'</th>').join("")+'</tr></thead><tbody>';
   for(const r of rows){
+    if(r.future){html+="<tr><td>"+esc(MON[r.m-1].slice(0,3))+"</td>"+cell(null).repeat(5)+"</tr>";continue;}
     const pct=r.saved==null?"—":Math.round(r.saved/target*100)+"%";
     const color=r.saved==null?"#999":r.saved>=target?"#56c78a":"#e87979";
     html+='<tr><td>'+esc(MON[r.m-1].slice(0,3))+'</td>'+cell(r.received)+cell(r.x.spend)+cell(r.balance)+'<td style="text-align:right;color:'+color+'">'+B(pct,()=>askText("ФАКТИЧЕСКИ ОТЛОЖЕНО НА ВКЛАД · "+r.ym,t=>{const n=parseSum(t);if(n==null)return false;kvPut("deposit-month:"+r.ym,n);renderWork();return true;}),"btn sm")+'</td><td style="text-align:right;white-space:nowrap;color:'+color+'">'+delta(r.saved)+'</td></tr>';
   }
-  html+='<tr><th>Итого</th>'+cell(total("received"))+cell(rows.reduce((a,r)=>a+r.x.spend,0))+cell(total("balance"))+'<td>—</td><td>—</td></tr></tbody></table></div>';
-  html+='<div class="pre">🏦 Отложено: '+(known.length?fmtRub(saved):"нет данных")+'<br>Цель выполнена: '+known.filter(r=>r.saved>=target).length+' из '+known.length+' мес. с данными<br>Нажми на % для ввода суммы вклада.<br>* Расчётный поток: ставка по paid_on, бонусы по дате записи, ShopBot по переданной дате. Даты реализации не подтверждены.</div>';
+  html+='<tr><th>Итого</th>'+cell(total("received"))+cell(elapsed.reduce((a,r)=>a+r.x.spend,0))+cell(total("balance"))+'<td style="text-align:right">'+(known.length===elapsed.length&&elapsed.length?Math.round(saved/(target*elapsed.length)*100)+"%":"—")+'</td><td style="text-align:right;white-space:nowrap">'+(known.length===elapsed.length&&elapsed.length?((saved-target*elapsed.length>=0?"+":"−")+fmtN(Math.abs(saved-target*elapsed.length))):"—")+'</td></tr></tbody></table></div>';
+  html+='<div class="pre">🏦 Отложено: '+(known.length?fmtRub(saved):"нет данных")+'<br>Цель выполнена: '+known.filter(r=>r.saved>=target).length+' из '+elapsed.length+' мес. · заполнено '+known.length<br>Нажми на % для ввода суммы вклада. Итог цели доступен после заполнения всех прошедших месяцев и текущего месяца.<br>* Расчётный поток: ставка по paid_on, бонусы по дате записи, ShopBot по переданной дате. Даты реализации не подтверждены.</div>';
   W(html+B("⬅",()=>wgo("rmenu",{yy:wv.yy})));
 }
 
