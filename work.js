@@ -161,7 +161,7 @@ const ymAdd = (ym, n) => { const k = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 
 function workedForMoney(w) {
   if(w.day > today()) return false;
   if(w.paid_on || w.src || kvGet("endok:"+w.id)==="1") return true;
-  return w.day < today() && (w.tips != null || (w.hours != null && w.earned != null && !!w.t_from && !!w.t_to && shiftEnd(w) <= new Date()));
+  return (w.day < today() && w.tips != null) || (w.hours != null && w.earned != null && !!w.t_from && !!w.t_to && shiftEnd(w) <= new Date());
 }
 function jjAccrued(prefix) { return S.sync?.bonusAt ? (S.db.shop_bonus||[]).filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
 function jjFact(prefix) { return prefix.slice(0,7)<"2026-11" && prefix.length>=7 ? null : prefix.length===4 && prefix<"2026" ? null : S.sync?.shopAt ? T("shop_inc").filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
@@ -632,17 +632,17 @@ function wRmenu() {
     <div class="r2">${B("◀", () => wgo("rmenu", {yy: String(+yy - 1)}))}${B("🗓 ГОД " + yy, () => wgo("year", {yy}))}${+yy < cm.getFullYear() ? B("▶", () => wgo("rmenu", {yy: String(+yy + 1)})) : ""}</div>` + B("⬅", () => wgo("main")));
 }
 function paymentDetails(ym) {
-  const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym && workedForMoney(w)).sort((a,b)=>a.day.localeCompare(b.day));
+  const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym && (workedForMoney(w) || w.day>=today())).sort((a,b)=>a.day.localeCompare(b.day));
   const cutoff=new Date().getHours()>=23?today():addDays(today(),-1);
   for(let day=ym+"-01";day.slice(0,7)===ym;day=addDays(day,1)){
     if(!rows.some(w=>w.day===day))rows.push({day,bonusOnly:true,rest:day<=cutoff,pending:day>cutoff});
   }
   rows.sort((a,b)=>a.day.localeCompare(b.day));
   paymentDetails.rows=rows;
-  const total=paid=>fmtRub(rows.filter(w=>!w.rest&&!w.pending&&!w.bonusOnly&&!!w.paid_on===paid).reduce((s,w)=>s+due(w),0));
+  const total=paid=>fmtRub(rows.filter(w=>!w.bonusOnly&&workedForMoney(w)&&!!w.paid_on===paid).reduce((s,w)=>s+due(w),0));
   const money=v=>v==null?"—":esc(fmtRub(v));
   const m=monthMoney(ym);
-  const days=new Set(rows.filter(w=>!w.rest&&!w.pending&&w.day<=today()).map(w=>w.day)).size;
+  const days=new Set(rows.filter(w=>!w.bonusOnly&&workedForMoney(w)).map(w=>w.day)).size;
   const footer='<tr style="font-weight:bold"><td>Итого</td><td><div style="display:grid;grid-template-columns:repeat(3,max-content);gap:3px 8px;white-space:nowrap"><span>👨‍🔧 '+days+'</span><span>💰 '+money(m.e+(jjAccrued(ym)||0))+'</span><span>➖ '+money(m.spend)+'</span><span>💤 '+m.chill+'</span><span style="grid-column:span 2">💵 '+money(m.net)+'</span></div></td><td>'+money(m.e)+'</td><td>'+money(jjAccrued(ym))+'</td><td>'+money(m.t||null)+'</td><td>'+money(rows.reduce((a,w)=>a+Number(w.exp||0),0))+'</td></tr>';
   return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонус</th><th>Бонус факт</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>w.pending?'<tr style="background:#222;color:#aaa"><td>'+esc(ddmm(w.day))+'</td><td>—</td><td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td>—</td></tr>':w.rest?'<tr class="rest" style="background:#842b32;color:#fff"><td>'+esc(ddmm(w.day))+'</td><td>Отдых</td><td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td>—</td></tr>':'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td><td><div class="work-pay-desc">'+esc(wplace(w).name)+(w.note?' · '+esc(w.note):'')+'</div></td><td>'+money(w.earned)+'</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody><tfoot>'+footer+'</tfoot></table></div><div class="work-pay-totals">🟢 = '+esc(total(true))+'　🟠 '+esc(total(false))+'</div>';
 }
