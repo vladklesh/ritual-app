@@ -65,7 +65,7 @@ function parsePlace(t) {                         // «MCG 500/ч» почасо�
 // ---------------------------------------------------------------- данные работы
 const places = () => T("work_places").filter(p => p.active !== 0);
 const getPlace = id => T("work_places").find(p => p.id === id);
-const placeLabel = p => p.rate ? `${p.name} · ${p.rate}₽/${p.unit === "hour" ? "Ч" : "СМЕНА"}` : p.name;
+const placeLabel = p => p.rate ? `${p.name} · ${mcgHolidayRate(p,today()) ?? p.rate}₽/${p.unit === "hour" ? "Ч" : "СМЕНА"}` : p.name;
 const workRow = id => T("work_days").find(w => w.id === id);
 const wplace = w => getPlace(w.place_id) || {name: "?", rate: 0, unit: "shift"};
 const due = w => (w.earned || 0) + (w.exp || 0);
@@ -73,10 +73,12 @@ const isHourly = p => !!p && (p.unit === "hour" || (!p.unit && /mcg|манифи
 const ceilH = h => Math.ceil(h - 1e-9);                // часы смены округляются вверх
 const defH = w => isMCG(wplace(w)) ? 10 : 8;          // смена по умолчанию в 📅: MCG 10 ч, остальные 8 ч
 const isMCG = p => !!p && /mcg|манифик/i.test(p.name || "");
-function calcEarn(w) {                             // MCG: до 10 ч — минималка 5000₽, дальше 500₽/ч
+const mcgHolidayRate = (p, day) => isMCG(p) && day >= "2026-12-15" && day <= "2026-12-31" ? 700 : null;
+function calcEarn(w) {                             // MCG: минимум 10 оплачиваемых часов
   const p = wplace(w); if(w.paid_on || w.src || w.manualEarn) return;
-  const unit=w.rateUnit || (isHourly(p)?"hour":"shift");
-  const r=w.rateValue ?? (p.rate || (isMCG(p)?500:null));
+  const special=mcgHolidayRate(p,w.day);
+  const unit=special!==null?"hour":(w.rateUnit || (isHourly(p)?"hour":"shift"));
+  const r=special ?? w.rateValue ?? (p.rate || (isMCG(p)?500:null));
   if(r==null)return;
   if(unit==="shift"){w.earned=r;return;}
   if(w.hours==null)return;
@@ -94,8 +96,7 @@ function savePlace(name, rate, unit) {
 function planWork(day, pid) {                    // одна смена в день; смена места пересчитывает сумму
   const p = getPlace(pid), r = T("work_days").find(w => w.day === day);
   if (r) {
-    r.earned = p.unit === "hour" && r.hours != null ? r.hours * p.rate : r.earned;
-    r.place_id = pid; save(); return r.id;
+    r.place_id = pid; calcEarn(r); save(); return r.id;
   }
   const id = nextId("work_days");
   T("work_days").push({id, day, place_id: pid, hours: null, earned: null, tips: null, t_from: null, t_to: null, exp: null, paid_on: null, note: null});
@@ -726,6 +727,10 @@ function workPlanSyncAll() {
     const old = new Set(T("plan").filter(e => e.work && !e.role).map(e => e.work));
     S.db.plan = T("plan").filter(e => e.work ? ids.has(e.work) && e.role : true);
     T("work_days").forEach(w => { if (old.has(w.id)) w._ps = null; }); ch = true;
+  }
+  for (const w of T("work_days")) {
+    if (mcgHolidayRate(wplace(w),w.day) === null) continue;
+    const before=w.earned; calcEarn(w); if(w.earned!==before) ch=true;
   }
   const from = addDays(today(), -3);
   T("work_days").forEach(w => { if (w.day >= from || shiftEv(w)) ch = workPlanSync(w) || ch; });
