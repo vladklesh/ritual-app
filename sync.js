@@ -108,6 +108,13 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
     try { await pushReviewOutbox(); S.sync.reviewErr = null; }
     catch (e) { S.sync.reviewErr = String(e.message || e).slice(0,80); }
     S.sync.pullAt = Date.now();
+    try {
+      const accrued = await ghGetJson("shop-bonus.json");
+      if (accrued && Array.isArray(accrued.rows)) {
+        S.db.shop_bonus = accrued.rows.map(r=>({ref:r.ref,day:r.day,amount:Number(r.amount)||0}));
+        S.sync.bonusAt = accrued.at || null;
+      }
+    } catch(e) { S.sync.bonusErr = String(e.message||e).slice(0,80); }
     if (shopOnly) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
     const payload = JSON.stringify({v: 2, exportedAt: new Date().toISOString(), runs: S.runs, tables: S.db});
     await ghPut("backup.json", payload, "backup " + today());
