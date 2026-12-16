@@ -164,7 +164,7 @@ function workedForMoney(w) {
 }
 function jjAccrued(prefix) { return S.sync?.bonusAt ? (S.db.shop_bonus||[]).filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
 function jjFact(prefix) { return prefix.slice(0,7)<"2026-11" && prefix.length>=7 ? null : prefix.length===4 && prefix<"2026" ? null : S.sync?.shopAt ? T("shop_inc").filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
-function dayBonus(day) { return T("work_days").filter(w=>w.day===day && workedForMoney(w)).reduce((a,w)=>a+(w.tips||0),0)+(Number(S.dayBonusAdjust?.[day])||0); }
+function dayBonus(day) { return Math.max(0,T("work_days").filter(w=>w.day===day && workedForMoney(w)).reduce((a,w)=>a+Number(w.tips||0),0)+(Number(S.tipAdjust?.[day])||0)); }
 function monthMoney(ym) {
   const a = ym + "-01", b = ymAdd(ym, 1) + "-01";
   const ws = T("work_days").filter(w => w.day >= a && w.day < b && (w.hours != null || w.earned != null) && workedForMoney(w));
@@ -176,7 +176,7 @@ function monthMoney(ym) {
   const elapsed = Math.max(daysBetween(start, last) + 1, 0);
   const worked = new Set(T("work_days").filter(w => w.day >= start && w.day <= last && workedForMoney(w) && ((w.hours || 0) > 0 || (w.earned || 0) > 0)).map(w => w.day)).size;
   const shop = T("shop_inc").filter(r => r.day >= a && r.day < b).reduce((s, r) => s + (r.amount || 0), 0);
-  const e = sum(w => w.earned), t = sum(w => w.tips) + shop + Object.entries(S.dayBonusAdjust||{}).filter(([d])=>d>=a&&d<b).reduce((v,[,n])=>v+(Number(n)||0),0);
+  const e = sum(w => w.earned), t = shop + [...new Set([...T("work_days").filter(w=>workedForMoney(w)).map(w=>w.day),...Object.keys(S.tipAdjust||{})])].filter(d=>d>=a&&d<b).reduce((v,d)=>v+dayBonus(d),0);
   return {n: ws.length, h: sum(w => w.hours), e, t, spend, net: e + t - spend, chill: Math.max(elapsed - worked, 0)};
 }
 function reportText(ym) {
@@ -632,7 +632,7 @@ function wRmenu() {
 }
 function paymentDetails(ym) {
   const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym && workedForMoney(w) && w.earned!=null).sort((a,b)=>a.day.localeCompare(b.day));
-  for(const day of new Set([...T("shop_inc").map(r=>r.day),...(S.db.shop_bonus||[]).map(r=>r.day),...Object.keys(S.dayBonusAdjust||{})])) if(day.slice(0,7)===ym&&!rows.some(w=>w.day===day)) rows.push({day,bonusOnly:true,rest:true});
+  for(const day of new Set([...T("shop_inc").map(r=>r.day),...(S.db.shop_bonus||[]).map(r=>r.day),...Object.keys(S.tipAdjust||{})])) if(day.slice(0,7)===ym&&!rows.some(w=>w.day===day)) rows.push({day,bonusOnly:true,rest:true});
   const occupied=new Set(T("work_days").map(w=>w.day));
   const firstRecorded=T("work_days").map(w=>w.day).filter(Boolean).sort()[0];
   const start=firstRecorded && firstRecorded>ym+"-01"?firstRecorded:ym+"-01";
@@ -649,7 +649,7 @@ function paymentDetails(ym) {
   return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Чаевые</th><th>Бонус</th><th>Бонус факт</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>w.rest?'<tr class="rest" style="background:#842b32;color:#fff"><td>'+esc(ddmm(w.day))+'</td><td>Отдых</td><td>—</td><td>'+money(dayBonus(w.day))+'</td><td>'+money(jjAccrued(w.day))+'</td><td>'+money(jjFact(w.day))+'</td><td>—</td></tr>':'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td><td><div class="work-pay-desc">'+esc(wplace(w).name)+(w.note?' · '+esc(w.note):'')+'</div></td><td>'+money(w.earned)+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td>'+money(jjAccrued(w.day))+'</td><td>'+money(jjFact(w.day))+'</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody><tfoot>'+footer+'</tfoot></table></div><div class="work-pay-totals">🟢 = '+esc(total(true))+'　🟠 '+esc(total(false))+'</div><div class="pre">Общий доход: '+fmtRub(m.e+m.t)+' · Расходы: '+fmtRub(m.spend)+' · Чистый: '+fmtRub(m.net)+'</div>';
 }
 function wRep() { W(`<div class="pre">${esc("💼 "+MON[+wv.ym.slice(5,7)-1]+" "+wv.ym.slice(0,4))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); bindPaymentDetails(); }
-function bindPaymentDetails() { document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w||!["tips","exp"].includes(k))return;askText((k==="tips"?"ОБЩИЕ БОНУСЫ":"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.dayBonusAdjust=S.dayBonusAdjust||{};S.dayBonusAdjust[w.day]=(Number(S.dayBonusAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
+function bindPaymentDetails() { document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w||!["tips","exp"].includes(k))return;askText((k==="tips"?"ЧАЕВЫЕ":"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.tipAdjust=S.tipAdjust||{};S.tipAdjust[w.day]=(Number(S.tipAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
 function wYear() {
   const yy=String(wv.yy), target=200000, rows=[];
   const inMonth=(d,ym)=>typeof d==="string"&&d.slice(0,7)===ym;
