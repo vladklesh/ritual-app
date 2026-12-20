@@ -1,6 +1,6 @@
 // Оффлайн-кэш: приложение открывается без интернета.
-const CACHE = "ritual-v119";
-const FILES = ["./", "./index.html", "./app.js?v=119", "./training.js?v=119", "./plan.js?v=119", "./pomo.js?v=119", "./work.js?v=119", "./sync.js?v=119", "./debts.js?v=119", "./spheres.js?v=119", "./tasks.js?v=119", "./stats.js?v=119", "./discover.js?v=119", "./nicotine.js?v=119", "./main.js?v=119", "./manifest.json", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
+const CACHE = "ritual-v120";
+const FILES = ["./", "./index.html", "./app.js?v=120", "./training.js?v=120", "./plan.js?v=120", "./pomo.js?v=120", "./work.js?v=120", "./sync.js?v=120", "./debts.js?v=120", "./spheres.js?v=120", "./tasks.js?v=120", "./stats.js?v=120", "./discover.js?v=120", "./nicotine.js?v=120", "./main.js?v=120", "./manifest.json", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
