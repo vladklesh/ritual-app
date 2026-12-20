@@ -37,35 +37,23 @@ function daykEveningSummary() {
   return "ИТОГ " + day + "\\nГотово: " + done + " | Частично: " + partial + " | Не сделано: " + missed + " | Без отметки: " + pending +
     "\\nФакт: " + Math.round(minutes/60*10)/10 + " ч" + (unfinished ? "\\nОсталось:\\n" + unfinished : "");
 }
-function tMain() {
-  // Простая офлайн-корзина идей. Старые цели, проекты и задачи сохраняются.
-  const notes = T("idea_inbox");
-  W('<div class="title">🗂️</div>'+B("Scalp_BingX",()=>tgo("scalp"))+
-    '<textarea id="idea-text" rows="4" placeholder="Напиши идею или задачу своими словами"></textarea>' +
-    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><button class="btn" style="font-size:14px;padding:8px;min-height:44px" id="dayk-evening">🌙 ИТОГ ДНЯ</button><button class="btn" style="font-size:14px;padding:8px;min-height:44px" id="idea-add">➕ СОХРАНИТЬ</button></div>' +
-    notes.map((n,i) => '<div class="gl" style="text-align:left;white-space:pre-wrap;overflow-wrap:anywhere">' +
-      esc(n.text) + '<div style="margin-top:8px;display:flex;gap:8px"><button data-copy="'+i+'">📋 КОПИРОВАТЬ</button>' +
-      '<button data-done="'+i+'">✅ РАЗОБРАНО</button></div></div>').join('') +
-    '<details style="margin-top:20px"><summary>📦 СТАРЫЕ РАЗДЕЛЫ</summary><div id="legacy-links"></div></details>');
-  document.getElementById("dayk-evening").onclick = () => { const msg = daykEveningSummary(); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg).then(() => toast("🌙 ИТОГ СКОПИРОВАН — ПРИШЛИ В ЧАТ")).catch(() => alert(msg)); else alert(msg); };
-  document.getElementById("idea-add").onclick = () => {
-    const t = document.getElementById("idea-text").value.trim();
-    if (!t) return;
-    notes.unshift({id:Date.now(),text:t,created:today()}); save(); renderTasks();
-  };
-  document.querySelectorAll("[data-copy]").forEach(b => b.onclick = () => {
-    const n=notes[+b.dataset.copy]; if(n && navigator.clipboard) navigator.clipboard.writeText(n.text);
-  });
-  document.querySelectorAll("[data-done]").forEach(b => b.onclick = () => {
-    const i=+b.dataset.done;
-    if (!confirm("ИДЕЯ УЖЕ ПЕРЕНЕСЕНА В ПЛАН?")) return;
-    const [n]=notes.splice(i,1); T("idea_archive").push({...n,archived:today()}); save(); renderTasks();
-  });
-  document.getElementById("legacy-links").innerHTML =
-    '<button class="btn" id="oldgoals">🎯 ЦЕЛИ</button><button class="btn" id="oldtasks">✅ ЗАДАЧИ</button>';
-  document.getElementById("oldgoals").onclick=()=>tgo("goals");
-  document.getElementById("oldtasks").onclick=()=>tgo("tasks");
+const horizons=["5 лет","Год","3 месяца","1 месяц","Неделя"];
+function goalHorizon(g){if(horizons.includes(g.horizon))return g.horizon;const k=goalSplit(g).k;if(k==="9999")return "Год";const d=daysBetween(today(),k.slice(0,10));return d<=7?"Неделя":d<=31?"1 месяц":d<=93?"3 месяца":d<=366?"Год":"5 лет";}
+function hubEdit(obj,key,label,after){askText(label,t=>{obj[key]=t.trim();save();if(after)after();else renderTasks();return true;},{val:obj[key]||""});}
+function hubAddGoal(h){askText("Название цели",t=>{if(!t.trim())return false;const g={id:nextId("goals"),grp:"top100",text:t.trim(),horizon:h,done_on:null};T("goals").push(g);save();setTimeout(()=>tgo("hubgoal",{id:g.id}),40);return true;});}
+function tMain(){
+ const gs=T("goals").filter(g=>!g.hubArchived&&!g.done_on);
+ W('<div class="title">🎯 Цели</div>'+horizons.map(h=>'<div style="display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#aaa;margin:14px 0 5px"><span>'+h+'</span>'+B("＋",()=>hubAddGoal(h),"btn sm")+'</div>'+gs.filter(g=>goalHorizon(g)===h).map(g=>B(esc(goalSplit(g).t),()=>tgo("hubgoal",{id:g.id}))).join("")).join("")+
+ '<div class="title" style="margin-top:24px">📁 Прочее</div>'+T("hub_categories").filter(c=>!c.archived).map(c=>B(esc(c.name),()=>tgo("hubcat",{id:c.id}))).join("")+B("＋ Категория",()=>askText("Название категории",t=>{if(!t.trim())return false;T("hub_categories").push({id:nextId("hub_categories"),name:t.trim()});save();renderTasks();return true;}))+B("Scalp_BingX",()=>tgo("scalp"))+B("📥 Неразобранные записи",()=>tgo("hubinbox"))+B("📦 Архив",()=>tgo("hubarchive")));
 }
+function hubSphere(o){choose("Сфера",SPHERES.map(s=>[s.ic+" "+s.nm,()=>{o.sphere=s.k;save();closeTop();renderTasks();}]));}
+function hubNotes(o,type){const ns=T("hub_notes").filter(n=>n.owner===type&&n.ownerId===o.id&&!n.archived);return '<div class="dim">Заметки</div>'+ns.map(n=>B(esc(n.title),()=>tgo("hubnote",{id:n.id}))).join("")+B("＋ Заметка",()=>askText("Название заметки",t=>{if(!t.trim())return false;const n={id:nextId("hub_notes"),owner:type,ownerId:o.id,title:t.trim(),body:""};T("hub_notes").push(n);save();setTimeout(()=>tgo("hubnote",{id:n.id}),40);return true;}));}
+function hubGoal(){const g=T("goals").find(x=>x.id===tv.id);if(!g)return tgo("main");const ps=T("projects").filter(p=>p.goal_id===g.id).map(p=>p.id);const ts=T("tasks").filter(t=>t.goal_id===g.id||ps.includes(t.project_id));W('<div class="title">'+esc(goalSplit(g).t)+'</div>'+B("✏️ Название",()=>hubEdit(g,"text","Название"))+B(goalHorizon(g),()=>choose("Срок",horizons.map(h=>[h,()=>{g.horizon=h;save();closeTop();renderTasks();}])) )+B(sphIcon(g)+" Сфера",()=>hubSphere(g))+B("✏️ Результат",()=>hubEdit(g,"detail","Конкретный результат"))+'<div class="pre">'+esc(g.detail||"")+'</div><div class="dim">Задачи</div>'+ts.map(t=>B((t.done?"✅ ":"⬜ ")+esc(t.text),()=>taskSheet(t))).join("")+B("＋ Задача",()=>askText("Конкретная задача",t=>{if(!t.trim())return false;T("tasks").push({id:nextId("tasks"),goal_id:g.id,text:t.trim(),done:0});save();renderTasks();return true;}))+hubNotes(g,"goal")+B(g.done_on?"Вернуть цель":"✅ Завершить цель",()=>{g.done_on=g.done_on?null:today();g.hubArchived=false;save();tgo("main");})+B("📦 Архивировать",()=>{if(confirm("Убрать цель в архив?")){g.hubArchived=true;save();tgo("main");}})+B("⬅",()=>tgo("main")));}
+function hubCat(){const c=T("hub_categories").find(x=>x.id===tv.id);if(!c)return tgo("main");W('<div class="title">'+esc(c.name)+'</div>'+B("✏️ Название",()=>hubEdit(c,"name","Название"))+B(sphIcon(c)+" Сфера",()=>hubSphere(c))+hubNotes(c,"cat")+B("📦 Архивировать",()=>{if(confirm("Архивировать категорию?")){c.archived=true;save();tgo("main");}})+B("⬅",()=>tgo("main")));}
+function hubNote(){const n=T("hub_notes").find(x=>x.id===tv.id);if(!n)return tgo("main");const back=()=>tgo(n.owner==="goal"?"hubgoal":"hubcat",{id:n.ownerId});W('<div class="title">'+esc(n.title)+'</div>'+B("✏️ Название",()=>hubEdit(n,"title","Название"))+'<textarea id="hub-body" rows="12" style="width:100%;box-sizing:border-box">'+esc(n.body||"")+'</textarea>'+B("Сохранить",()=>{n.body=document.getElementById("hub-body").value;save();renderTasks();})+B("📦 Архивировать",()=>{if(confirm("Архивировать заметку?")){n.archived=true;save();back();}})+B("⬅",back));}
+function hubInbox(){W('<div class="title">Неразобранные записи</div>'+T("idea_inbox").map(n=>'<div class="pre">'+esc(n.text)+'</div>').join("")+B("＋ Запись",()=>askText("Запись",t=>{if(!t.trim())return false;T("idea_inbox").push({id:Date.now(),text:t.trim(),created:today()});save();renderTasks();return true;}))+B("⬅",()=>tgo("main")));}
+function hubArchive(){W('<div class="title">Архив</div>'+T("goals").filter(g=>g.hubArchived||g.done_on).map(g=>B(esc(g.text),()=>tgo("hubgoal",{id:g.id}))).join("")+T("hub_categories").filter(c=>c.archived).map(c=>B("Вернуть: "+esc(c.name),()=>{c.archived=false;save();renderTasks();})).join("")+T("hub_notes").filter(n=>n.archived).map(n=>B("Вернуть: "+esc(n.title),()=>{n.archived=false;save();renderTasks();})).join("")+B("Задачи без цели",()=>tgo("tasks"))+B("⬅",()=>tgo("main")));}
+Object.assign(TEXT,{hubgoal:hubGoal,hubcat:hubCat,hubnote:hubNote,hubinbox:hubInbox,hubarchive:hubArchive});
 // ---- цели
 function tGoals() {
   const top = goalsTop(), done = goalsAll().filter(g => g.done_on).length;
