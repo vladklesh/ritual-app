@@ -543,7 +543,7 @@ function renderFail() {
 }
 function renderSet() {
   const last = S.lastExport ? new Date(S.lastExport).toLocaleDateString("ru-RU") : "НИКОГДА";
-  shell(`<div class="setg">
+  shell(`<div class="settings-version" style="text-align:center;font-size:11px;color:#777;padding:0 0 8px">v${new URL(document.querySelector('script[src^="app.js?"]').src).searchParams.get("v")}</div><div class="setg">
     <button class="btn" data-go="stats">📊 СТАТИСТИКА</button>
     <button class="btn" data-go="tstats">📊💪 ТРЕНИРОВКИ</button>
     <button class="btn" id="prim">🎧 ПРАЙМИНГ${S.priming ? " ✅" : ""}</button>
