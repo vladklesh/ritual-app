@@ -72,7 +72,7 @@ const due = w => (w.earned || 0) + (w.exp || 0);
 const mcgOwnTax = w => Number(w.mcgOwnTax||0);
 const netEarn = w => Number(w.earned||0)-mcgOwnTax(w);
 function mcgTaxAllocate(ym){
- const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym&&isMCG(wplace(w))&&workedForMoney(w)&&Number(w.earned)>0);
+ const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym&&isMCG(wplace(w))&&workedForMoney(w)&&Number(w.earned)>0&&!w.mcgTaxBatch);
  const draft=new Map(rows.map(w=>[w.id,mcgOwnTax(w)]));
  const selected=new Set(rows.filter(w=>mcgOwnTax(w)>0).map(w=>w.id));
  function show(){
@@ -235,11 +235,32 @@ function payFinalize(st) {
   st.gross = gross; st.tax = tax; st.tr = tr; st.after_tax = gross - tax;
   st.net = Math.round((gross - tax - st.others.reduce((s, o) => s + o[1], 0)) * 100) / 100;
 }
+function mcgAutoCuts(rows,amount){
+ let left=Math.round(amount*100)/100;
+ const cuts=new Map(rows.map(w=>[w.id,0]));
+ for(const w of rows){while(left>0&&cuts.get(w.id)+Math.min(500,left)<=Number(w.earned||0)){const step=Math.min(500,left);cuts.set(w.id,Math.round((cuts.get(w.id)+step)*100)/100);left=Math.round((left-step)*100)/100;break;}}
+ for(const w of rows){while(left>0&&cuts.get(w.id)+Math.min(500,left)<=Number(w.earned||0)){const step=Math.min(500,left);cuts.set(w.id,Math.round((cuts.get(w.id)+step)*100)/100);left=Math.round((left-step)*100)/100;}}
+ return left===0?cuts:null;
+}
+function mcgRepairDec21(){
+ const p=places().find(isMCG);if(!p||p.mcgRepairDec21||Number(p.owed)!==-1468)return;
+ const rows=T("work_days").filter(w=>w.place_id===p.id&&w.day>="2026-12-07"&&w.day<="2026-12-13"&&w.paid_on==="2026-12-21"&&Number(w.earned)>0).sort((a,b)=>a.day.localeCompare(b.day));
+ if(rows.length!==6||rows.some(w=>mcgOwnTax(w)||w.mcgTaxSelected))return;
+ const cuts=mcgAutoCuts(rows,1448);if(!cuts)return;
+ rows.forEach(w=>{w.mcgOwnTax=cuts.get(w.id);w.mcgTaxBatch=true;});p.owed=-20;p.mcgRepairDec21=true;save();
+}
 function payConfirm(st) {                        // «ПОЛУЧИЛ ✅»: смены оплачены, остаток → долг компании, чужие → переводы
   const sel = unpaidRows().filter(w => st.sel.includes(w.id)); let extra = "";
   sel.forEach(w => { w.paid_on = today(); });
   if (st.net != null && st.place) {
-    const left = Math.round((st.net - sel.reduce((s, w) => s + due(w), 0)) * 100) / 100, p = getPlace(st.place);
+    const p = getPlace(st.place);
+    let ownTax=0;
+    if(isMCG(p)&&sel.length){
+      ownTax=Math.round(sel.reduce((n,w)=>n+Number(w.earned||0),0)*3)/100;
+      const cuts=mcgAutoCuts(sel,ownTax);
+      if(cuts){sel.forEach(w=>{w.mcgOwnTax=cuts.get(w.id);w.mcgTaxBatch=true;});extra+="ТВОИ 3%: "+fmtRub(ownTax)+" · распределено по сменам\n";}else ownTax=0;
+    }
+    const left = Math.round((st.net - sel.reduce((s, w) => s + due(w), 0)+ownTax) * 100) / 100;
     if (left) { p.owed = Math.round(((p.owed || 0) + left) * 100) / 100; extra += `ОСТАТОК ${fmtN(left)}₽ → ${owedLine(p) || ""}\n`; }
   }
   (st.others || []).forEach(o => {
@@ -410,6 +431,7 @@ function renderWork() {
   ({main: wMain, schedule: wSchedule, scheduleDay: wScheduleDay, shifts: wShifts, shift: wShift, pay: wPay, spend: wSpend, sday: wSday, rep: wRep, year: wYear, rmenu: wRmenu, ...WEXT}[wv.v] || wMain)();
 }
 function wMain() {
+  mcgRepairDec21();
   const ym = today().slice(0, 7), unp = unpaidRows(), pend = pendingTransfers(), fill = workPending();
   let h = `<div class="pre">${esc("💼 "+MON[+ym.slice(5,7)-1]+" "+ym.slice(0,4))}</div>`;
   h += paymentDetails(ym); h += B('MCG · распределить 3% налога',()=>mcgTaxAllocate(ym));
@@ -584,9 +606,10 @@ function wPay() {
   const st = wv.st, p = st.place ? getPlace(st.place) : null, unp = unpaidRows(st.place), sel = unp.filter(w => st.sel.includes(w.id));
   let money = "";
   if (st.net != null) {
-    const left = st.net - sel.reduce((s, w) => s + due(w), 0);
+    const ownTax=isMCG(p)?Math.round(sel.reduce((n,w)=>n+Number(w.earned||0),0)*3)/100:0;
+    const left = st.net - sel.reduce((s, w) => s + due(w), 0)+ownTax;
     money = (st.tax ? `ПРИШЛО ${fmtN(st.gross)} − НАЛОГ ${Math.round(st.tr * 100)}% ${fmtN(st.tax)} = ${fmtN(st.after_tax)}₽\n` : `ПРИШЛО ${fmtN(st.gross)}₽ (БЕЗ НАЛОГА)\n`) +
-      st.others.map(o => `− ЧУЖИЕ · ${o[0].toUpperCase()}: ${fmtN(o[1])}₽\n`).join("") + (st.others.length ? `= МОИ: ${fmtN(st.net)}₽\n` : "") + `ОСТАТОК: ${fmtN(left)}₽\n`;
+      st.others.map(o => `− ЧУЖИЕ · ${o[0].toUpperCase()}: ${fmtN(o[1])}₽\n`).join("") + (st.others.length ? `= МОИ: ${fmtN(st.net)}₽\n` : "") + (ownTax?`ТВОИ 3%: ${fmtRub(ownTax)} · будут распределены по сменам\n`:"")+`ОСТАТОК: ${fmtN(left)}₽\n`;
   }
   const ols = places().filter(x => (x.owed || 0) && (!p || x.id === p.id)).map(owedLine).join("\n");
   const head = `💰 ЗП · ${p ? p.name.toUpperCase() : "ВСЕ МЕСТА"}\n${money}НЕ ПОЛУЧЕНО: ${fmtRub(unp.reduce((s, w) => s + due(w), 0))} (${unp.length} СМ.)\n${ols ? ols + "\n" : ""}ОТМЕТЬ СМЕНЫ, ЗА КОТОРЫЕ ПРИШЛИ ДЕНЬГИ (ПОСЛЕДНИЕ 30)\nВЫБРАНО: ${fmtRub(sel.reduce((s, w) => s + due(w), 0))} (${sel.length} СМ.)`;
