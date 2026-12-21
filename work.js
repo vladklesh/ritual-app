@@ -69,6 +69,21 @@ const placeLabel = p => p.rate ? `${p.name} · ${mcgHolidayRate(p,today()) ?? p.
 const workRow = id => T("work_days").find(w => w.id === id);
 const wplace = w => getPlace(w.place_id) || {name: "?", rate: 0, unit: "shift"};
 const due = w => (w.earned || 0) + (w.exp || 0);
+const mcgOwnTax = w => Number(w.mcgOwnTax||0);
+const netEarn = w => Number(w.earned||0)-mcgOwnTax(w);
+function mcgTaxAllocate(ym){
+ const rows=T("work_days").filter(w=>w.day.slice(0,7)===ym&&isMCG(wplace(w))&&workedForMoney(w)&&Number(w.earned)>0);
+ const draft=new Map(rows.map(w=>[w.id,mcgOwnTax(w)]));
+ const selected=new Set(rows.filter(w=>mcgOwnTax(w)>0).map(w=>w.id));
+ function show(){
+  const target=Math.round(rows.filter(w=>selected.has(w.id)).reduce((n,w)=>n+Number(w.earned),0)*3)/100;
+  const allocated=Math.round([...draft.values()].reduce((a,b)=>a+b,0)*100)/100;
+  const left=Math.round((target-allocated)*100)/100;
+  const step=Math.min(500,Math.max(0,left));
+  const sh=sheetOf(b=>'<div class="stt">MCG · ТВОИ 3%\\nВыбери смены расчёта\\nНалог: '+fmtRub(target)+' · Осталось: '+fmtRub(left)+'</div>'+rows.map(w=>'<div style="display:flex;align-items:center;gap:4px">'+b((selected.has(w.id)?"☑ ":"☐ ")+ddmm(w.day)+" · "+fmtRub(w.earned),()=>{sh.close();if(selected.has(w.id)){selected.delete(w.id);draft.set(w.id,0);}else selected.add(w.id);show();},"btn sm")+'<span>'+fmtRub(draft.get(w.id))+'</span>'+b("−"+fmtN(step),()=>{if(!selected.has(w.id)||step<=0||draft.get(w.id)+step>w.earned)return;sh.close();draft.set(w.id,Math.round((draft.get(w.id)+step)*100)/100);show();},"btn sm")+b("↶",()=>{sh.close();draft.set(w.id,Math.max(0,Math.round((draft.get(w.id)-500)*100)/100));show();},"btn sm")+'</div>').join("")+b("СОХРАНИТЬ",()=>{if(Math.abs(left)>0.001||!selected.size){toast("ВЫБЕРИ СМЕНЫ И РАСПРЕДЕЛИ ВСЮ СУММУ");return;}rows.forEach(w=>{w.mcgOwnTax=draft.get(w.id)||0;w.mcgTaxSelected=selected.has(w.id);});save();sh.close();renderWork();},"btn")+b("ОТМЕНА",()=>sh.close(),"btn"));
+ }
+ rows.forEach(w=>{if(w.mcgTaxSelected)selected.add(w.id);});show();
+}
 const isHourly = p => !!p && (p.unit === "hour" || (!p.unit && /mcg|манифик/i.test(p.name || "")));
 const ceilH = h => Math.ceil(h - 1e-9);                // часы смены округляются вверх
 const defH = w => isMCG(wplace(w)) ? 10 : 8;          // смена по умолчанию в 📅: MCG 10 ч, остальные 8 ч
@@ -177,7 +192,7 @@ function monthMoney(ym) {
   const elapsed = Math.max(daysBetween(start, last) + 1, 0);
   const worked = new Set(T("work_days").filter(w => w.day >= start && w.day <= last && workedForMoney(w)).map(w => w.day)).size;
   const shop = T("shop_inc").filter(r => r.day >= a && r.day < b).reduce((s, r) => s + (r.amount || 0), 0);
-  const e = sum(w => w.earned), t = shop + [...new Set([...T("work_days").filter(w=>workedForMoney(w)).map(w=>w.day),...Object.keys(S.tipAdjust||{})])].filter(d=>d>=a&&d<b).reduce((v,d)=>v+dayBonus(d),0);
+  const e = sum(netEarn), t = shop + [...new Set([...T("work_days").filter(w=>workedForMoney(w)).map(w=>w.day),...Object.keys(S.tipAdjust||{})])].filter(d=>d>=a&&d<b).reduce((v,d)=>v+dayBonus(d),0);
   return {n: ws.length, h: sum(w => w.hours), e, t, spend, net: e + t - spend, chill: Math.max(elapsed - worked, 0) + Object.keys(S.workDayNotes||{}).filter(d=>d>=a&&d<b&&d>last&&/^отдых(?:\s|[.,:;—-]|$)/i.test(S.workDayNotes[d])&&!T("work_days").some(w=>w.day===d)).length};
 }
 function reportText(ym) {
@@ -397,7 +412,7 @@ function renderWork() {
 function wMain() {
   const ym = today().slice(0, 7), unp = unpaidRows(), pend = pendingTransfers(), fill = workPending();
   let h = `<div class="pre">${esc("💼 "+MON[+ym.slice(5,7)-1]+" "+ym.slice(0,4))}</div>`;
-  h += paymentDetails(ym);
+  h += paymentDetails(ym); h += B('MCG · распределить 3% налога',()=>mcgTaxAllocate(ym));
   h += `<div class="work-main-menu">${B("💰", payStart)}${B("📝", () => wgo("shifts"))}${B("📊", () => wgo("rmenu"))}${B("⚙️",()=>choose("КОМПАНИЯ",places().map(p=>[placeLabel(p),()=>{closeTop();editCompanyRate(p);}])))}${B("🗓", () => wgo("schedule", {ym: today().slice(0, 7)}))}</div>`;
   if (fill.length) h += B(`✍ ДОЗАПОЛНИТЬ: ${fill.length}`, () => shiftChain(fill[0].id));
   if (pend.length) {
@@ -645,7 +660,7 @@ function paymentDetails(ym) {
   const m=monthMoney(ym);
   const days=new Set(rows.filter(w=>!w.bonusOnly&&workedForMoney(w)).map(w=>w.day)).size;
   const footer='<tr style="font-weight:bold"><td>Итого</td><td><div style="display:grid;grid-template-columns:repeat(3,max-content);gap:3px 8px;white-space:nowrap"><span>👨‍🔧 '+days+'</span><span>💰 '+money(m.e+(jjAccrued(ym)||0))+'</span><span>➖ '+money(m.spend)+'</span><span>💤 '+m.chill+'</span><span style="grid-column:span 2">💵 '+money(m.net)+'</span></div></td><td>'+money(m.e)+'</td><td>'+money(jjAccrued(ym))+'</td><td>'+money(m.t||null)+'</td><td>'+money(rows.reduce((a,w)=>a+Number(w.exp||0),0))+'</td></tr>';
-  return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонус</th><th>Бонус факт</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>w.pending?'<tr style="background:#222;color:#aaa"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td>—</td></tr>':w.rest?'<tr class="rest" style="background:#842b32;color:#fff"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td>—</td></tr>':'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>'+money(w.earned)+'</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody><tfoot>'+footer+'</tfoot></table></div><div class="work-pay-totals">🟢 = '+esc(total(true))+'　🟠 '+esc(total(false))+'</div>';
+  return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонус</th><th>Бонус факт</th><th>Доп. траты</th></tr></thead><tbody>'+rows.map((w,i)=>w.pending?'<tr style="background:#222;color:#aaa"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td>—</td></tr>':w.rest?'<tr class="rest" style="background:#842b32;color:#fff"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td>—</td></tr>':'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>'+money(netEarn(w))+(mcgOwnTax(w)?'<small> (−'+money(mcgOwnTax(w))+')</small>':'')+'</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day)+(jjFact(w.day)||0)||jjFact(w.day))+' ✏️</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td></tr>').join('')+'</tbody><tfoot>'+footer+'</tfoot></table></div><div class="work-pay-totals">🟢 = '+esc(total(true))+'　🟠 '+esc(total(false))+'</div>';
 }
 function wRep() { W(`<div class="pre">${esc("💼 "+MON[+wv.ym.slice(5,7)-1]+" "+wv.ym.slice(0,4))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); bindPaymentDetails(); }
 function bindPaymentDetails() { document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w)return;if(k==="desc"){const old=w.bonusOnly?((S.workDayNotes||{})[w.day]||(w.rest?"Отдых":"")):(w.note||"");askText("ОПИСАНИЕ "+ddmm(w.day)+" · сейчас: "+old+" · для очистки введи —",t=>{const note=t.trim()==="—"?"":t.trim();if(w.bonusOnly){S.workDayNotes=S.workDayNotes||{};if(note)S.workDayNotes[w.day]=note;else delete S.workDayNotes[w.day];}else{w.note=note;workPlanSync(w);}save();renderWork();return true;});return;}if(!["tips","exp"].includes(k))return;askText((k==="tips"?"РУЧНЫЕ БОНУСЫ / ЧАЕВЫЕ (без ShopBot), сейчас "+fmtRub(dayBonus(w.day)):"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.tipAdjust=S.tipAdjust||{};S.tipAdjust[w.day]=(Number(S.tipAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
@@ -655,7 +670,7 @@ function wYear() {
   for(let m=1;m<=12;m++){
     const ym=yy+"-"+pad(m); if(ym>today().slice(0,7)){rows.push({ym,m,future:true});continue;}
     const x=monthMoney(ym);
-    const paid=T("work_days").filter(w=>inMonth(w.paid_on,ym)).reduce((a,w)=>a+Number(w.earned||0),0);
+    const paid=T("work_days").filter(w=>inMonth(w.paid_on,ym)).reduce((a,w)=>a+netEarn(w),0);
     const shop=T("shop_inc").filter(r=>inMonth(r.day,ym)).reduce((a,r)=>a+Number(r.amount||0),0);
     const bonus=x.t-shop;
     const received=paid+bonus+shop, balance=received-x.spend;
