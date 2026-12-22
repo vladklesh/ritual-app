@@ -458,6 +458,32 @@ function daykNicotineWorkPanel() {
   return '<div style="padding:12px 0"><div class="dim">'+(p.ph==="work"?"🚭 50 МИН: БЕЗ НИКОТИНА":"☕ ПЕРЕРЫВ: МОЖНО, НО НЕ ОБЯЗАТЕЛЬНО")+'</div>'+
     (p.ph==="rest"?'<div style="display:flex;gap:8px;align-items:center;margin-top:8px"><span style="flex:1">Курил в этом блоке?</span><button data-smoke="no" style="padding:10px;border-radius:10px;background:'+(record==="no"?"#287b4e":"#303030")+'">НЕТ</button><button data-smoke="yes" style="padding:10px;border-radius:10px;background:'+(record==="yes"?"#8d4949":"#303030")+'">ДА</button></div>':"")+'</div>';
 }
+
+function openEveningReport(day=today()){
+  const records=T("evening_reviews"), old=records.find(r=>r.day===day)||{};
+  const nicotine=T("nicotine_reviews").find(r=>r.day===day)||{};
+  const w=document.createElement("div");w.className="sheet";
+  const fields=[["productivity","Продуктивность","score"],["energy","Энергия","score"],["mood","Настроение","score"],["good","Что полезного сделал?","text"],["obstacle","Что помешало?","text"],["tomorrow","Главная задача завтра","text"],["smoked","Парил сегодня?","select",["Да","Нет","Не знаю"]],["puffs","Количество затяжек (примерно)","number"],["pills","Принято таблеток","number"],["craving","Тяга к никотину","score"],["cough","Сухой кашель","select",["Прошёл","Уменьшился","Без изменений","Усилился"]],["trigger","Что спровоцировало курение?","text"],["wellbeing","Самочувствие","text"]];
+  const style='width:100%;box-sizing:border-box;padding:10px;background:#292929;color:white;border:0;border-radius:9px;font:inherit';
+  w.innerHTML='<div style="max-height:85vh;overflow:auto;padding:16px"><div class="title">🌙 Вечерний отчёт</div><div class="dim">'+esc(day)+' · ответы добровольные, курение не влияет на выполнение задач</div><div id="erfields"></div><div id="ertrend" class="dim"></div><div class="acts"><button id="erclose">✕</button><button id="ersave">💾 СОХРАНИТЬ</button></div><button id="erritual" style="width:100%;padding:10px">Обычные вечерние дела</button></div>';
+  const host=w.querySelector("#erfields");
+  for(const [key,label,type,opts] of fields){
+    const l=document.createElement("label");l.className="ev-label";l.textContent=label;host.appendChild(l);
+    const el=document.createElement(type==="select"?"select":type==="text"?"textarea":"input");el.dataset.field=key;el.style.cssText=style;
+    if(type==="select"){for(const v of ["",...opts]){const o=document.createElement("option");o.value=v;o.textContent=v||"Не отмечено";el.appendChild(o);}}
+    if(type==="number"){el.type="number";el.min="0";el.step="1";el.placeholder="Не знаю / не отмечено";}
+    if(type==="score"){el.type="range";el.min="0";el.max="10";el.step="1";el.dataset.rated="0";const s=document.createElement("span");s.textContent="—";host.appendChild(s);el.oninput=el.onclick=()=>{el.dataset.rated="1";s.textContent=el.value+"/10";};const v=old[key]??(key==="craving"?nicotine.craving:null);el.value=v??5;if(v!=null){el.dataset.rated="1";s.textContent=v+"/10";}}
+    else el.value=old[key]??(key==="trigger"?nicotine.trigger??"":"");
+    host.appendChild(el);
+  }
+  const trend=n=>{const a=records.filter(r=>daysBetween(r.day,day)>=0&&daysBetween(r.day,day)<n);const rated=a.filter(r=>Number.isFinite(r.craving));return n+" дней: отчётов "+a.length+", без вейпа "+a.filter(r=>r.smoked==="Нет").length+", средняя тяга "+(rated.length?(rated.reduce((s,r)=>s+r.craving,0)/rated.length).toFixed(1):"—");};
+  w.querySelector("#ertrend").textContent=trend(7)+" · "+trend(30);
+  w.querySelector("#erclose").onclick=()=>w.remove();
+  w.querySelector("#erritual").onclick=()=>{w.remove();if(S.run){screen="run";render();}else startEveningRun();};
+  w.querySelector("#ersave").onclick=()=>{const record={...old,day,updatedAt:Date.now()};for(const el of host.querySelectorAll("[data-field]")){const k=el.dataset.field;if(el.type==="range"){record[k]=el.dataset.rated==="1"?Number(el.value):null;}else if(el.type==="number"){if(el.value!==""&&(!Number.isSafeInteger(Number(el.value))||Number(el.value)<0)){alert("Укажи целое неотрицательное число");return;}record[k]=el.value===""?null:Number(el.value);}else record[k]=el.value.trim();}if(record.smoked==="Нет"&&record.puffs>0){alert("Проверь количество затяжек");return;}if(records.includes(old))Object.assign(old,record);else records.push(record);save();w.remove();render();};
+  document.body.appendChild(w);
+}
+
 function renderDay() {
   const items = dayItems(), pend = items.filter(i => !i.status), first = pend[0];
   let body;
@@ -467,7 +493,7 @@ function renderDay() {
   if (!first) body = `${head}<div class="item">ВСЁ ВЫПОЛНЕНО ✅</div>`;
   else if (first.typ === "eb") {
     const mins = first.left.reduce((n,i)=>n+Math.max(1,i.minutes||2),0);
-    body = `${head}<div class="item">🌙 ВЕЧЕРНИЙ РИТУАЛ</div><div class="dim">${first.left.length} ШАГ. · ~${mins} МИН</div><div class="acts"><button data-a="eve">▶ ${S.run && S.run.mode==="evening"?"ПРОДОЛЖИТЬ":"НАЧАТЬ"}</button></div>`;
+    body = `${head}<div class="item">🌙 ВЕЧЕРНИЙ ОТЧЁТ</div><div class="dim">Опрос и вечерние дела</div><div class="acts"><button data-a="eve">▶ ОТКРЫТЬ ОТЧЁТ</button></div>`;
   }
   else if (first.at > hmNow()) body = `${head}<div class="item">⏭️ ${first.at}</div>`;
   else if (first.typ === "mb") {
@@ -483,7 +509,8 @@ function renderDay() {
       ${cdItem ? '<div class="cd" id="cd"></div>' : ""}${S.priming && /прайминг/i.test(first.name) ? '<button class="btn" id="aud2">▶ 🎧 ПРАЙМИНГ</button>' : ""}${winput}<div class="acts">${btns}</div>
 `;
   }
-  shell(body + daykSmallPanel() + daykNicotineWorkPanel() + (typeof pomoBar === "function" ? pomoBar() : ""));
+  shell(body + '<button id="evening-report" class="btn">🌙 ВЕЧЕРНИЙ ОТЧЁТ '+(T("evening_reviews").some(r=>r.day===today())?"✓":"")+'</button>' + daykSmallPanel() + daykNicotineWorkPanel() + (typeof pomoBar === "function" ? pomoBar() : ""));
+  document.getElementById("evening-report").onclick=()=>openEveningReport();
   document.querySelectorAll("[data-start]").forEach(b=>b.onclick=()=>{const [id,k]=b.dataset.start.split(":");const i=T("plan").find(e=>String(e.id)===id)?.bundleItems?.[+k];if(!i||i.done)return;const now=Date.now();for(const e of T("plan"))for(const x of e.bundleItems||[]){if(x.startedAt){x.elapsedMs=(x.elapsedMs||0)+Math.max(0,now-x.startedAt);delete x.startedAt;if(x===i){save();render();return;}}}i.startedAt=now;save();render();});
   document.querySelectorAll("[data-small]").forEach(b=>b.onclick=()=>{
     const [id,k]=b.dataset.small.split(":");
@@ -500,7 +527,7 @@ function renderDay() {
     save();render();
   });
   document.querySelectorAll(".acts button").forEach(b => b.onclick = () => {
-    if (first.typ === "eb") { if (b.dataset.a === "eve") { if (S.run) {screen="run";render();} else startEveningRun(); } return; }
+    if (first.typ === "eb") { if (b.dataset.a === "eve") { openEveningReport(); } return; }
     if (first.typ === "mb") {
       if (b.dataset.a === "go") { if (S.run) { screen = "run"; render(); } else if (S.morningMindsetDay === today()) startRun(); else showMorningMindset(); return; }
       if(b.dataset.a==="n"){if(S.run && S.run.mode!=="evening"){finishRun(false);return;} for(const i of first.left) setStatus(i.id,"no");render();} return;
