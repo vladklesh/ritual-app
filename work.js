@@ -369,11 +369,11 @@ function startShift(day, pid) {                  // описание → (ста
   askText(`${ddmm(day)} · ${p.name.toUpperCase()}\nОПИСАНИЕ СМЕНЫ?`, t => {
     if (!t.trim()) return false;
     w.note = t.trim().slice(0, 300); save();
-    if (isHourly(p)) { setTimeout(() => shiftChain(wid), 30); return true; }
-    setTimeout(() => askText(`СТАВКА ЗА СМЕНУ? НАПИШИ СУММУ${p.rate ? ` (+ = ${p.rate}₽)` : ""}`, s => {
-      const a = s.trim() === "+" ? (p.rate || null) : parseSum(s);
+    if (isMCG(p)) { setTimeout(() => shiftChain(wid), 30); return true; }
+    setTimeout(() => askText(`СТАВКА ЗА ЭТУ СМЕНУ? НАПИШИ СУММУ`, s => {
+      const a = parseSum(s);
       if (a == null) { toast("НЕ ПОНЯЛ. НАПИШИ СУММУ"); return false; }
-      w.earned = a; p.rate = a; p.unit = "shift"; save(); setTimeout(() => shiftChain(wid), 30); return true;
+      w.earned = a; w.manualEarn = true; w.rateUnit = "shift"; w.rateValue = a; save(); setTimeout(() => shiftChain(wid), 30); return true;
     }), 30);
     return true;
   });
@@ -761,6 +761,7 @@ function workPlanSync(w) {
 }
 function workPlanSyncAll() {
   let ch = false;
+  if(!S.fixOlya20261221){const w=T("work_days").find(w=>w.day==="2026-12-21"&&/^оля$/i.test(wplace(w).name.trim())&&Number(w.earned)===6000);if(w){w.earned=7000;w.manualEarn=true;w.rateUnit="shift";w.rateValue=7000;S.fixOlya20261221=true;ch=true;}}
   for(const w of T("work_days")){if(S.workDayNotes && Object.prototype.hasOwnProperty.call(S.workDayNotes,w.day)){delete S.workDayNotes[w.day];ch=true;}}
   T("plan").forEach(e=>{if(e.work&&e.sph!=="j"){e.sph="j";ch=true;}});
   const ids = new Set(T("work_days").map(w => w.id));
