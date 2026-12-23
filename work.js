@@ -236,20 +236,30 @@ function payFinalize(st) {
   st.net = Math.round((gross - tax - st.others.reduce((s, o) => s + o[1], 0)) * 100) / 100;
 }
 function mcgAutoCuts(rows,amount){
- let left=Math.round(amount*100)/100;
+ let left=Math.round(amount*100);
  const cuts=new Map(rows.map(w=>[w.id,0]));
- for(const w of rows){while(left>0&&cuts.get(w.id)+Math.min(500,left)<=Number(w.earned||0)){const step=Math.min(500,left);cuts.set(w.id,Math.round((cuts.get(w.id)+step)*100)/100);left=Math.round((left-step)*100)/100;break;}}
- for(const w of rows){while(left>0&&cuts.get(w.id)+Math.min(500,left)<=Number(w.earned||0)){const step=Math.min(500,left);cuts.set(w.id,Math.round((cuts.get(w.id)+step)*100)/100);left=Math.round((left-step)*100)/100;}}
+ for(const floor of [5000,0]){
+  let changed=true;
+  while(left>0&&changed){
+   changed=false;
+   for(const w of rows){
+    const step=Math.min(50000,left);
+    if(Math.round((Number(w.earned||0)-floor-cuts.get(w.id))*100)<step)continue;
+    cuts.set(w.id,Math.round(cuts.get(w.id)*100+step)/100);left-=step;changed=true;
+    if(!left)break;
+   }
+  }
+ }
  return left===0?cuts:null;
 }
 function mcgRepairDec21(){
  const rows=T("work_days").filter(w=>w.day>="2026-12-07"&&w.day<="2026-12-12"&&isMCG(wplace(w))).sort((a,b)=>a.day.localeCompare(b.day));
  if(rows.length!==6||rows.some(w=>!w.paid_on)||rows.reduce((n,w)=>n+Number(w.earned),0)!==47000)return;
- const p=wplace(rows[0]);if(p.mcgRepairDec23)return;
+ const p=wplace(rows[0]);if(p.mcgRepairDec24)return;
  const prior=rows.reduce((n,w)=>n+mcgOwnTax(w),0);if(prior!==0&&prior!==1448)return;
- rows.forEach((w,i)=>{w.mcgOwnTax=[500,500,448,0,0,0][i];w.mcgTaxBatch=true;});
+ rows.forEach((w,i)=>{w.mcgOwnTax=[500,500,0,448,0,0][i];w.mcgTaxBatch=true;});
  if(!p.mcgRepairDec21&&Math.abs(Number(p.owed))===1468)p.owed=Math.sign(p.owed)*20;
- p.mcgRepairDec21=true;p.mcgRepairDec23=true;save();
+ p.mcgRepairDec21=true;p.mcgRepairDec23=true;p.mcgRepairDec24=true;save();
 }
 function payConfirm(st) {                        // «ПОЛУЧИЛ ✅»: смены оплачены, остаток → долг компании, чужие → переводы
   const sel = unpaidRows().filter(w => st.sel.includes(w.id)); let extra = "";
