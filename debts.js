@@ -10,7 +10,7 @@ function depSeries(ymTo) {                       // баланс = прошлы�
   T("dep_adj").filter(r => r.ym <= ymTo).forEach(r => { const k = r.debtor_id + "|" + r.ym; adj[k] = (adj[k] || 0) + r.amount; });
   const keys = Object.keys(adj); if (!keys.length) return [];
   const rates = T("dep_rate").slice().sort((a, b) => a.ym.localeCompare(b.ym));
-  const rateAt = m => { let v = 0; rates.forEach(r => { if (r.ym <= m) v = r.rate; }); return v; };
+  const rateAt = m => { let v = 0; rates.forEach(r => { if (r.ym <= m) v = r.rate; }); return m >= "2026-12" && m < "2028-12" ? 14.3 : v; };
   const dids = [...new Set(keys.map(k => +k.split("|")[0]))];
   let m = keys.map(k => k.split("|")[1]).sort()[0];
   const bal = Object.fromEntries(dids.map(d => [d, 0])), out = [];
@@ -23,7 +23,7 @@ function depSeries(ymTo) {                       // баланс = прошлы�
 }
 const depNow = () => { const s = depSeries(ymCur()); return s.length ? s[s.length - 1] : [ymCur(), 0, {}]; };
 function depPay(did, amount, day) {              // возврат до 10 числа — в этом месяце, позже — в следующем
-  let ym = day.slice(0, 7); if (+day.slice(8) > 10) ym = ymAdd(ym, 1);
+  let ym = ymAdd(day.slice(0, 7), 1);
   T("dep_adj").push({id: nextId("dep_adj"), debtor_id: did, ym, amount: -amount, day, note: "возврат"}); save(); return ym;
 }
 function depAdd(did, amount, day) {
@@ -46,11 +46,12 @@ function wDebts() {
   L.push(`ИТОГО: ${fmtN(total)}₽ · ДОХОД ЗА МЕСЯЦ: ${fmtN(total * rate / 1200)}₽`);
   const pend = T("dep_adj").filter(r => r.ym > ym).sort((a, b) => a.ym.localeCompare(b.ym));
   if (pend.length) { L.push("", "ЗАЧТЁТСЯ В СЛЕДУЮЩИХ МЕСЯЦАХ:"); pend.forEach(r => L.push(`• ${ymfmt(r.ym)} ${names[r.debtor_id] || "?"}: ${r.amount > 0 ? "+" : ""}${fmtN(r.amount)}₽`)); }
+  const ant = Number(S.antBalance ?? 29880); L.push("", `АНТ: ${fmtN(Math.abs(ant))}₽ · ${ant>0?"ОН ДОЛЖЕН":ant<0?"Я ДОЛЖЕН":"РАСЧЁТ ЗАКРЫТ"}`);
   const owe = T("owe_items"); L.push("", `Я ДОЛЖЕН ПАЦАНАМ: ${fmtN(owe.reduce((s, i) => s + i.amount, 0))}₽ (${owe.length} ПУНКТ.)`);
   ["zp", "maslov"].forEach(g => { const z = zpRows(g); if (z.length) L.push(`${ZP_TITLES[g]}: ${fmtN(z.reduce((s, r) => s + r.amount, 0))}₽ (${z.length} СМ.)`); });
   const pickDebtor = (title, fn) => choose(title, Object.entries(names).map(([d, n]) => [`${n} · ${fmtN(bal[d] || 0)}₽`, () => { closeTop(); fn(+d); }]));
   W(`<div class="pre">${esc(L.join("\n"))}</div>
-    <div class="r2">${B("💵 ВЕРНУЛИ", () => pickDebtor("КТО ВЕРНУЛ?", d => askText("СКОЛЬКО ВЕРНУЛ? ПРИМЕР: 20000 ИЛИ 20000 05.11\nДО 10 ЧИСЛА — СПИШЕТСЯ В ЭТОМ МЕСЯЦЕ, ПОСЛЕ — В СЛЕДУЮЩЕМ", t => {
+    <div class="r2">${B("💵 ВЕРНУЛИ", () => pickDebtor("КТО ВЕРНУЛ?", d => askText("СКОЛЬКО ВЕРНУЛ? ПРИМЕР: 20000 ИЛИ 20000 05.11\nВОЗВРАТ ЗАЧТЁТСЯ В СЛЕДУЮЩЕМ МЕСЯЦЕ", t => {
       const r = parseAmountDate(t); if (!r) { toast("НЕ ПОНЯЛ. ПРИМЕР: 20000 ИЛИ 20000 05.11"); return false; }
       const m = depPay(d, r[0], r[1]); renderWork(); toast(`${names[d]}: ВЕРНУЛ ${fmtN(r[0])}₽. ЗАЧТЁТСЯ В ${ymfmt(m)}`); return true; })))}
     ${B("➕ ДАЛ В ДОЛГ", () => pickDebtor("КОМУ ДАЛ В ДОЛГ?", d => askText("СКОЛЬКО ДАЛ? ПРИМЕР: 100000 ИЛИ 100000 05.11", t => {
@@ -61,7 +62,7 @@ function wDebts() {
       const r = T("dep_rate").find(x => x.ym === ymCur()); if (r) r.rate = v; else T("dep_rate").push({ym: ymCur(), rate: v}); save(); renderWork(); return true; }))}
     ${B("🧾 Я ДОЛЖЕН", () => wgo("owe"))}</div>
     <div class="r2">${B(ZP_TITLES.zp, () => wgo("zp", {g: "zp", sel: []}))}${B(ZP_TITLES.maslov, () => wgo("zp", {g: "maslov", sel: []}))}</div>
-    ${B("📜 ИСТОРИЯ", () => wgo("dhist"))}${B("⬅", () => { tab = screen = "set"; render(); })}`);
+    ${B("✏️ АНТ · ВЗАИМОРАСЧЁТЫ", () => askText("НОВЫЙ ОСТАТОК АНТ: + ОН ДОЛЖЕН, − Я ДОЛЖЕН", t => {const v=Number(t.trim().replace(/\\s/g,"").replace("−","-").replace(",","."));if(!t.trim()||!Number.isFinite(v))return false;S.antBalance=v;save();renderWork();return true;}))}${B("📜 ИСТОРИЯ", () => wgo("dhist"))}${B("⬅", () => { tab = screen = "set"; render(); })}`);
 }
 function wOwe() {
   const items = T("owe_items"), L = ["🧾 Я ДОЛЖЕН ПАЦАНАМ (ОТДАМ, КОГДА РУС ПОЛНОСТЬЮ ЗАКРОЕТ ДОЛГ)"];
