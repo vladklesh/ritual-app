@@ -17,7 +17,11 @@ function depSeries(ymTo) {                       // баланс = прошлы�
   while (m <= ymTo) {
     const rt = rateAt(m);
     dids.forEach(d => { bal[d] = bal[d] * (1 + rt / 1200) + (adj[d + "|" + m] || 0); });
-    out.push([m, rt, Object.assign({}, bal)]); m = ymAdd(m, 1);
+    if(m==="2026-12"){
+ const baseline={"Рус":7421196,"Лихач":80205,"Дима Водила":201097,"Маслов Дима":207594,"Маслов Андрей":47963,"Барсук":949902};
+ T("debtors").forEach(d=>{if(Object.prototype.hasOwnProperty.call(baseline,d.name))bal[d.id]=baseline[d.name];});
+ }
+ out.push([m, rt, Object.assign({}, bal)]); m = ymAdd(m, 1);
   }
   return out;
 }
