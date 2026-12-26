@@ -50,7 +50,7 @@ function wDebts() {
   const owe = T("owe_items"); L.push("", `Я ДОЛЖЕН ПАЦАНАМ: ${fmtN(owe.reduce((s, i) => s + i.amount, 0))}₽ (${owe.length} ПУНКТ.)`);
   ["zp", "maslov"].forEach(g => { const z = zpRows(g); if (z.length) L.push(`${ZP_TITLES[g]}: ${fmtN(z.reduce((s, r) => s + r.amount, 0))}₽ (${z.length} СМ.)`); });
   const pickDebtor = (title, fn) => choose(title, Object.entries(names).map(([d, n]) => [`${n} · ${fmtN(bal[d] || 0)}₽`, () => { closeTop(); fn(+d); }]));
-  W(`<div class="pre">${esc(L.join("\n"))}</div>
+  W(`<div class="pre">${esc(L.join("\n"))}</div>${debtTable()}
     <div class="r2">${B("💵 ВЕРНУЛИ", () => pickDebtor("КТО ВЕРНУЛ?", d => askText("СКОЛЬКО ВЕРНУЛ? ПРИМЕР: 20000 ИЛИ 20000 05.11\nВОЗВРАТ ЗАЧТЁТСЯ В СЛЕДУЮЩЕМ МЕСЯЦЕ", t => {
       const r = parseAmountDate(t); if (!r) { toast("НЕ ПОНЯЛ. ПРИМЕР: 20000 ИЛИ 20000 05.11"); return false; }
       const m = depPay(d, r[0], r[1]); renderWork(); toast(`${names[d]}: ВЕРНУЛ ${fmtN(r[0])}₽. ЗАЧТЁТСЯ В ${ymfmt(m)}`); return true; })))}
@@ -88,11 +88,12 @@ function wZp() {
     <div class="r2">${B("ВСЕ", () => { wv.sel = rows.every(r => wv.sel.includes(r.id)) ? [] : rows.map(r => r.id); renderWork(); })}
     ${B("ОТДАЛИ ✅", () => { rows.filter(r => wv.sel.includes(r.id)).forEach(r => r.paid_on = today()); save(); wv.sel = []; renderWork(); })}</div>` + B("⬅", () => wgo("debts")));
 }
-function wDhist() {
-  const L = ["📜 ПОСЛЕДНИЕ МЕСЯЦЫ: МЕС · % · ИТОГО · ДОХОД"];
-  depSeries(ymCur()).slice(-12).forEach(([ym, rt, bal]) => { const tot = Object.values(bal).reduce((s, x) => s + x, 0); L.push(`${ymfmt(ym)} · ${gnum(rt)}% · ${fmtN(tot)}₽ · ${fmtN(tot * rt / 1200)}₽`); });
-  W(`<div class="pre">${esc(L.join("\n"))}</div>` + B("⬅", () => wgo("debts")));
+function debtTable(){
+ const names=depNames(), ids=Object.keys(names), series=depSeries(ymAdd(ymCur(),1));
+ const cell=(v)=>'<td style="text-align:right;white-space:nowrap;padding:8px;border-bottom:1px solid #444">'+fmtN(v)+'</td>';
+ return '<div style="overflow-x:auto;max-height:52vh"><table style="border-collapse:separate;border-spacing:0;font-size:12px;width:100%"><thead><tr style="background:#333;color:#fff"><th style="position:sticky;left:0;background:#333;padding:8px">Месяц</th><th>%</th>'+ids.map(d=>'<th style="padding:8px;white-space:nowrap">'+esc(names[d])+'</th>').join('')+'<th>Итого</th><th>Доход</th></tr></thead><tbody>'+series.map(([m,rt,bal])=>{const total=ids.reduce((n,d)=>n+(bal[d]||0),0);return '<tr style="background:'+(m===ymCur()?'#29563d':m>ymCur()?'#514321':'#222')+'"><td style="position:sticky;left:0;background:inherit;padding:8px;white-space:nowrap">'+ymfmt(m)+'</td>'+'<td style="padding:8px;white-space:nowrap">'+gnum(rt)+'%</td>'+ids.map(d=>cell(bal[d]||0)).join('')+cell(total)+cell(total*rt/1200)+'</tr>';}).join('')+'</tbody></table></div><div class="dim">Суммы в ₽ · следующий месяц — прогноз · доход рассчитан от остатка строки</div>';
 }
+function wDhist(){ W(debtTable()+B("⬅",()=>wgo("debts"))); }
 Object.assign(WEXT, {debts: wDebts, owe: wOwe, zp: wZp, dhist: wDhist});
 
 // ---------------------------------------------------------------- сон: ВСТАЛ В / ЗАПИШИ СОН / ЛЕГ СПАТЬ В
