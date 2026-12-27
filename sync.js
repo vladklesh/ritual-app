@@ -113,6 +113,10 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
       if (accrued && Array.isArray(accrued.rows)) {
         S.db.shop_bonus = accrued.rows.map(r=>({ref:r.ref,day:r.day,amount:Number(r.amount)||0}));
         S.sync.bonusAt = accrued.at || null;
+        if (typeof accrued.ant_balance === "number" && Number.isFinite(accrued.ant_balance)) {
+          S.antShopBalance = accrued.ant_balance;
+          S.sync.antAt = accrued.at || null;
+        }
       }
     } catch(e) { S.sync.bonusErr = String(e.message||e).slice(0,80); }
     if (shopOnly) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
