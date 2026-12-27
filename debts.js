@@ -50,8 +50,8 @@ function wDebts() {
   L.push(`ИТОГО: ${fmtN(total)}₽ · ДОХОД ЗА МЕСЯЦ: ${fmtN(total * rate / 1200)}₽`);
   const pend = T("dep_adj").filter(r => r.ym > ym).sort((a, b) => a.ym.localeCompare(b.ym));
   if (pend.length) { L.push("", "ЗАЧТЁТСЯ В СЛЕДУЮЩИХ МЕСЯЦАХ:"); pend.forEach(r => L.push(`• ${ymfmt(r.ym)} ${names[r.debtor_id] || "?"}: ${r.amount > 0 ? "+" : ""}${fmtN(r.amount)}₽`)); }
-  const ant = Number(S.antBalance ?? 29880); L.push("", `АНТ: ${fmtN(Math.abs(ant))}₽ · ${ant>0?"ОН ДОЛЖЕН":ant<0?"Я ДОЛЖЕН":"РАСЧЁТ ЗАКРЫТ"}`);
-  const owe = T("owe_items"); L.push("", `Я ДОЛЖЕН ПАЦАНАМ: ${fmtN(owe.reduce((s, i) => s + i.amount, 0))}₽ (${owe.length} ПУНКТ.)`);
+  const ant = Number(S.antShopBalance ?? S.antBalance ?? 29880); L.push("", `🐈 АНТ: ${ant>0?"+":ant<0?"−":""}${fmtN(Math.abs(ant))}₽ · ${ant>0?"ОН ДОЛЖЕН":ant<0?"Я ДОЛЖЕН":"РАСЧЁТ ЗАКРЫТ"} · ${S.antShopBalance == null?"ОЖИДАЕТ СИНХРОНИЗАЦИИ":"SHOPBOT"}`);
+  const owe = T("owe_items").filter(i => String(i.name).trim().toLowerCase() !== "ант"); L.push("", `Я ДОЛЖЕН ПАЦАНАМ: ${fmtN(owe.reduce((s, i) => s + i.amount, 0))}₽ (${owe.length} ПУНКТ.)`);
   ["zp", "maslov"].forEach(g => { const z = zpRows(g); if (z.length) L.push(`${ZP_TITLES[g]}: ${fmtN(z.reduce((s, r) => s + r.amount, 0))}₽ (${z.length} СМ.)`); });
   const pickDebtor = (title, fn) => choose(title, Object.entries(names).map(([d, n]) => [`${n} · ${fmtN(bal[d] || 0)}₽`, () => { closeTop(); fn(+d); }]));
   W(`<div class="pre">${esc(L.join("\n"))}</div>${debtTable()}
@@ -66,10 +66,10 @@ function wDebts() {
       const r = T("dep_rate").find(x => x.ym === ymCur()); if (r) r.rate = v; else T("dep_rate").push({ym: ymCur(), rate: v}); save(); renderWork(); return true; }))}
     ${B("🧾 Я ДОЛЖЕН", () => wgo("owe"))}</div>
     <div class="r2">${B(ZP_TITLES.zp, () => wgo("zp", {g: "zp", sel: []}))}${B(ZP_TITLES.maslov, () => wgo("zp", {g: "maslov", sel: []}))}</div>
-    ${B("✏️ АНТ · ВЗАИМОРАСЧЁТЫ", () => askText("НОВЫЙ ОСТАТОК АНТ: + ОН ДОЛЖЕН, − Я ДОЛЖЕН", t => {const v=Number(t.trim().replace(/\\s/g,"").replace("−","-").replace(",","."));if(!t.trim()||!Number.isFinite(v))return false;S.antBalance=v;save();renderWork();return true;}))}${B("📜 ИСТОРИЯ", () => wgo("dhist"))}${B("⬅", () => { tab = screen = "set"; render(); })}`);
+    ${B("🔄 АНТ · SHOPBOT", () => syncNow(true, true))}${B("📜 ИСТОРИЯ", () => wgo("dhist"))}${B("⬅", () => { tab = screen = "set"; render(); })}`);
 }
 function wOwe() {
-  const items = T("owe_items"), L = ["🧾 Я ДОЛЖЕН ПАЦАНАМ (ОТДАМ, КОГДА РУС ПОЛНОСТЬЮ ЗАКРОЕТ ДОЛГ)"];
+  const items = T("owe_items").filter(i => String(i.name).trim().toLowerCase() !== "ант"), L = ["🧾 Я ДОЛЖЕН ПАЦАНАМ (ОТДАМ, КОГДА РУС ПОЛНОСТЬЮ ЗАКРОЕТ ДОЛГ)"];
   items.forEach(i => L.push(`• ${i.name}: ${fmtN(i.amount)}₽${i.note ? " — " + i.note : ""}`));
   L.push(`ИТОГО: ${fmtN(items.reduce((s, i) => s + i.amount, 0))}₽`);
   const [, , bal] = depNow(), rus = Object.entries(depNames()).filter(([, n]) => n === "Рус")[0];
@@ -79,7 +79,7 @@ function wOwe() {
     const left = i.amount - a; if (left <= 0) S.db.owe_items = T("owe_items").filter(x => x !== i); else i.amount = left; save(); renderWork(); return true; }))).join("") +
     B("➕ ДОЛГ", () => askText("КОМУ И СКОЛЬКО? ПРИМЕР: ИВАН 15000", t => {
       const m = t.match(/^(.+?)\s+(\d[\d\s+]*)$/), a = m ? parseSum(m[2]) : null; if (!a) { toast("НЕ ПОНЯЛ. ПРИМЕР: ИВАН 15000"); return false; }
-      T("owe_items").push({id: nextId("owe_items"), name: m[1].trim().slice(0, 40), amount: a, note: null}); save(); renderWork(); return true; })) + B("⬅", () => wgo("debts")));
+      if (m[1].trim().toLowerCase() === "ант") { toast("АНТ СИНХРОНИЗИРУЕТСЯ ИЗ SHOPBOT"); return false; } T("owe_items").push({id: nextId("owe_items"), name: m[1].trim().slice(0, 40), amount: a, note: null}); save(); renderWork(); return true; })) + B("⬅", () => wgo("debts")));
 }
 function wZp() {
   const g = wv.g, rows = zpRows(g), sel = rows.filter(r => wv.sel.includes(r.id));
