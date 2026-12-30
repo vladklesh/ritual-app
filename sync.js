@@ -88,6 +88,36 @@ async function pullShopBookings(){
   S.sync.bookingsAt=Date.now();
 }
 
+// Authorized company debt adjustments come from the private data repository.
+function applyCompanyDebtAdjustments(entries){
+  let changed=false;
+  if(!Array.isArray(entries))return false;
+  for(const entry of entries){
+    if(!entry||typeof entry.id!=="string"||!entry.id||!Number.isFinite(entry.amount)||entry.amount<=0||typeof entry.day!=="string")continue;
+    const matches=T("work_places").filter(p=>p.id===entry.placeId&&p.name===entry.placeName&&Number(p.user_id)===entry.userId);
+    if(matches.length!==1)continue;
+    const p=matches[0];
+    const records=Array.isArray(p.debtAdjustments)?p.debtAdjustments:[];
+    if(!records.some(r=>r.id===entry.id)){
+      const owed=Number(p.owed||0);
+      if(!Number.isFinite(owed))continue;
+      p.owed=Math.round((owed+entry.amount)*100)/100;
+      p.debtAdjustments=records.concat({id:entry.id,amount:entry.amount,day:entry.day,note:String(entry.note||"")});
+      changed=true;
+    }
+    const tax=entry.taxCorrection;
+    if(tax&&Number.isFinite(tax.gross)&&Number.isFinite(tax.fromTax)&&Number.isFinite(tax.toTax)&&tax.toTax>=0&&typeof mcgAutoCuts==="function"&&typeof mcgOwnTax==="function"){
+      const rows=T("work_days").filter(w=>w.place_id===p.id&&w.day>=tax.from&&w.day<=tax.to).sort((a,b)=>a.day.localeCompare(b.day));
+      if(rows.length===tax.days&&new Set(rows.map(w=>w.day)).size===tax.days&&rows.every(w=>w.paid_on&&w.mcgTaxBatch)&&Math.round(rows.reduce((n,w)=>n+Number(w.earned||0),0)*100)===Math.round(tax.gross*100)&&Math.round(rows.reduce((n,w)=>n+mcgOwnTax(w),0)*100)===Math.round(tax.fromTax*100)){
+        const cuts=mcgAutoCuts(rows,tax.toTax);
+        if(cuts){rows.forEach(w=>{w.mcgOwnTax=cuts.get(w.id);});changed=true;}
+      }
+    }
+  }
+  if(changed)save();
+  return changed;
+}
+
 async function syncNow(manual, shopOnly) {         // shop bot — при каждом открытии (не чаще раза в 20 мин), копия — раз в день
   if (syncBusy || !S.gh || !S.gh.token) return;
   syncBusy = true; S.sync = S.sync || {};
@@ -119,7 +149,10 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
         }
       }
     } catch(e) { S.sync.bonusErr = String(e.message||e).slice(0,80); }
-    if (shopOnly) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
+    let financeChanged=false;
+    try { financeChanged=applyCompanyDebtAdjustments(await ghGetJson("inbox/company-debt.json")); S.sync.financeErr=null; }
+    catch(e){ S.sync.financeErr=String(e.message||e).slice(0,80); }
+    if (shopOnly && !financeChanged) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
     const payload = JSON.stringify({v: 2, exportedAt: new Date().toISOString(), runs: S.runs, tables: S.db});
     await ghPut("backup.json", payload, "backup " + today());
     S.sync.day = today(); S.sync.backupAt = Date.now(); S.sync.err = null; S.lastExport = Date.now();
