@@ -722,6 +722,70 @@ function paymentDetails(ym) {
 }
 function wRep() { W(`<div class="pre">${esc("💼 "+MON[+wv.ym.slice(5,7)-1]+" "+wv.ym.slice(0,4))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); bindPaymentDetails(); }
 function bindPaymentDetails() { document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w)return;if(k==="desc"){const old=w.bonusOnly?((S.workDayNotes||{})[w.day]||(w.rest?"Отдых":"")):(w.note||"");askText("ОПИСАНИЕ "+ddmm(w.day)+" · сейчас: "+old+" · для очистки введи —",t=>{const note=t.trim()==="—"?"":t.trim();if(w.bonusOnly){S.workDayNotes=S.workDayNotes||{};if(note)S.workDayNotes[w.day]=note;else delete S.workDayNotes[w.day];}else{w.note=note;workPlanSync(w);}save();renderWork();return true;});return;}if(!["tips","exp"].includes(k))return;askText((k==="tips"?"РУЧНЫЕ БОНУСЫ / ЧАЕВЫЕ (без ShopBot), сейчас "+fmtRub(dayBonus(w.day)):"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.tipAdjust=S.tipAdjust||{};S.tipAdjust[w.day]=(Number(S.tipAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
+// Сравнение выбранного года с доступной историей. Не подменяет исходные записи.
+function yearAnalysisRows(yy,elapsed) {
+  const now=today(),end=yy===now.slice(0,4)?now:yy+"-12-31",months=+end.slice(5,7);
+  const work=T("work_days").filter(workedForMoney),spend=T("spend_log");
+  const accrued=T("shop_bonus"),fact=T("shop_inc"),tips=Object.keys(S.tipAdjust||{}),notes=Object.keys(S.workDayNotes||{});
+  const dates=[...work.map(r=>r.day),...work.map(r=>r.paid_on),...spend.map(r=>r.day),...accrued.map(r=>r.day),...fact.map(r=>r.day),...tips,...notes];
+  const years=[...new Set([yy,...dates.filter(d=>typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&d.slice(0,4)<=yy&&d<=now).map(d=>d.slice(0,4))])].sort().reverse();
+  const sum=k=>elapsed.some(r=>r[k]==null)?null:elapsed.reduce((n,r)=>n+Number(r[k]||0),0);
+  return {end,months,rows:years.map(y=>{
+    const from=y+"-01-01",lastOfMonth=addDays(ymAdd(y+"-"+pad(months),1)+"-01",-1);
+    const until=y+"-"+pad(months)+"-"+pad(Math.min(+end.slice(8,10),+lastOfMonth.slice(8,10)));
+    const within=d=>typeof d==="string"&&d>=from&&d<=until;
+    const inYear=d=>typeof d==="string"&&d.startsWith(y+"-");
+    const hasWork=work.some(r=>inYear(r.day)||(y>="2027"&&inYear(r.paid_on)));
+    const hasBonus=work.some(r=>inYear(r.day)&&r.tips!=null)||tips.some(inYear)||(y>="2026"&&accrued.some(r=>inYear(r.day)));
+    const expenseMonths=new Set(spend.filter(r=>within(r.day)).map(r=>r.day.slice(0,7))).size;
+    const x=moneyRange(from,until),isSelected=y===yy;
+    const active=isSelected&&yy===now.slice(0,4);
+    // В годовой таблице текущий год уже учитывает закрытые смены и явно отмеченный отдых.
+    const worked=isSelected?sum("worked"):x.worked;
+    const rest=isSelected?sum("chill"):Math.max(0,daysBetween(from,until)+1-new Set(work.filter(r=>within(r.day)).map(r=>r.day)).size);
+    return {year:y,
+      wage:hasWork||active?(isSelected?sum("wage"):y>="2027"?x.paid:x.e):null,
+      bonus:hasBonus||hasWork||active?(isSelected?sum("bonus"):x.bonus):null,
+      spend:expenseMonths?(isSelected?sum("spend"):x.spend):null,expenseMonths,
+      worked:hasWork||active?worked:null,chill:hasWork||active?rest:null};
+  })};
+}
+function yearAnalysisHtml(yy,elapsed) {
+  const data=yearAnalysisRows(yy,elapsed),rows=data.rows,current=rows[0],months=data.months;
+  if(rows.length<2)return '<div class="work-analysis"><h3>📊 Сравнение по годам</h3><div class="work-year-note">Нет данных за предыдущие годы.</div></div>';
+  const n=v=>v==null?"—":fmtN(v);
+  const signed=v=>v==null?"—":v===0?"0":(v>0?"+":"−")+fmtN(Math.abs(v));
+  const pct=v=>v==null?"—":(v>0?"+":v<0?"−":"")+String(Math.round(Math.abs(v)*10)/10).replace(".",",")+"%";
+  const delta=(a,b,lowerBetter=false,comparable=true)=>{
+    if(a==null||b==null||!comparable)return '<td class="analysis-neutral">—</td>';
+    const diff=a-b,cls=diff===0?"analysis-neutral":(lowerBetter?diff<0:diff>0)?"good":"bad";
+    return '<td class="'+cls+'">'+signed(diff)+'<small>'+(b>0?pct(diff/b*100):"—")+'</small></td>';
+  };
+  const cell=v=>'<td>'+n(v)+'</td>';
+  const head=(heads)=>'<thead><tr>'+heads.map(t=>'<th scope="col">'+t+'</th>').join("")+'</tr></thead>';
+  const rowHead=(r)=>'<tr'+(r.year===yy?' class="analysis-current"':'')+'><th scope="row">'+esc(r.year)+'</th>';
+  const money=(label,key,lowerBetter=false)=>{
+    let html='<h4>'+label+'</h4><table class="work-analysis-table">'+head(["Год","Всего","/ мес.","Δ "+esc(yy)])+'<tbody>';
+    for(const r of rows){
+      const recorded=key!=="spend"||r.expenseMonths===months;
+      const complete=recorded&&(key!=="spend"||current.expenseMonths===months);
+      const value=r[key],coverage=key==="spend"&&r.expenseMonths>0&&!recorded?'<small>'+r.expenseMonths+'/'+months+' мес.</small>':"";
+      html+=rowHead(r)+'<td>'+n(value)+coverage+'</td>'+cell(value!=null&&recorded?value/months:null)+(r.year===yy?'<td>—</td>':delta(current[key],value,lowerBetter,complete))+'</tr>';
+    }
+    return html+'</tbody></table>';
+  };
+  const share=r=>r.worked!=null&&r.chill!=null&&r.worked+r.chill>0?Math.round(r.worked/(r.worked+r.chill)*100)+"%":"—";
+  let html='<div class="work-analysis"><h3>📊 Сравнение по годам</h3><div class="work-year-note">'+esc(data.end.slice(5)==="12-31"?"Полные календарные годы.":"За одинаковый период: 01.01–"+data.end.slice(8,10)+"."+data.end.slice(5,7)+".")+' Δ — '+esc(yy)+' минус год строки. Суммы в ₽.</div>';
+  html+=money("💰 Ставка","wage")+money("🎁 Бонус","bonus")+money("➖ Расход","spend",true);
+  html+='<h4>👨‍🔧 Работа / 💤 отдых</h4><table class="work-analysis-table">'+head(["Год","👨‍🔧","💤","Работа %","Δ 👨‍🔧 / 💤"])+'<tbody>';
+  for(const r of rows){
+    const comparison=r.year===yy||r.worked==null||current.worked==null||r.chill==null||current.chill==null?"—":signed(current.worked-r.worked)+" / "+signed(current.chill-r.chill);
+    html+=rowHead(r)+cell(r.worked)+cell(r.chill)+'<td>'+share(r)+'</td><td>'+comparison+'</td></tr>';
+  }
+  html+='</tbody></table><div class="work-year-note">Расход: при неполных записях показана сумма за доступные месяцы, без сравнения и среднего. Выходные — календарные дни без закрытых смен; ранняя история может быть неполной. Ставка до 2027 — по сменам, с 2027 — по выплатам. До 2026 бонусы по историческим записям DayK, с 2026 — G-AL + бонус.</div></div>';
+  return html;
+}
+
 function wYear() {
   const yy=String(wv.yy),target=200000,rows=[];
   for(let m=1;m<=12;m++){
@@ -747,6 +811,7 @@ function wYear() {
   html+='<div class="work-year-summary">🏦 Отложено: '+(saved==null?"—":fmtRub(saved))+'<br>Цель: '+known.filter(r=>r.saved>=target).length+' из '+elapsed.length+' мес.'+(known.length<elapsed.length?' · нет данных: '+(elapsed.length-known.length):'')+'</div>';
   const note=yy>="2027"?"💵 = полученная ставка + Бонус + gal факт − расход. 🎁 = G-AL + Бонус.":"💵 = ставка за смены + G-AL + Бонус − расход. 🎁 = G-AL + Бонус.";
   html+='<div class="work-year-note">'+esc(note+" 💸 = gal факт."+(yy==="2026"?" gal факт доступен с ноября.":""))+'</div>';
+  html+=yearAnalysisHtml(yy,elapsed);
   W(html+B("⬅",()=>wgo("rmenu",{yy:wv.yy})));
 }
 
