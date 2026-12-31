@@ -118,6 +118,78 @@ function applyCompanyDebtAdjustments(entries){
   return changed;
 }
 
+// Explicit, user-authorized programs and goals are imported separately from the one-focus inbox.
+// Only the generic schema is public; program content stays in the private data repository.
+function applyDaykProgram(data) {
+  if (data == null) return false;
+  const validId = x => typeof x === "string" && /^[A-Za-z0-9._-]{1,100}$/.test(x);
+  const validDate = x => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) &&
+    Number.isFinite(Date.parse(x+"T00:00:00Z")) && new Date(x+"T00:00:00Z").toISOString().slice(0,10) === x;
+  const validText = (x, max) => typeof x === "string" && x.trim().length > 0 && x.length <= max;
+  const goalSpheres = new Set(["h","l","w","p","r","f","m","c","e","a"]);
+  const horizons = new Set(["5 лет","Год","3 месяца","1 месяц","Неделя"]);
+  const groups = new Set(["top6","top100"]);
+  if (data.version !== 1 || !validId(data.id) || !Array.isArray(data.goals) || !Array.isArray(data.blocks) ||
+      data.goals.length > 50 || data.blocks.length > 100) throw new Error("PROGRAM FORMAT");
+  const goalIds = new Set(), blockIds = new Set();
+  for (const g of data.goals) {
+    if (!g || !validId(g.id) || goalIds.has(g.id) || !goalSpheres.has(g.sphere) || !groups.has(g.grp) ||
+        !horizons.has(g.horizon) || !validText(g.text,300) || !validText(g.detail,3000)) throw new Error("PROGRAM GOAL");
+    goalIds.add(g.id);
+  }
+  for (const b of data.blocks) {
+    if (!b || !validId(b.id) || blockIds.has(b.id) || !validDate(b.day) || !goalSpheres.has(b.sphere) && b.sphere!=="j" ||
+        !validText(b.title,80) || !validText(b.detail,1000) || !Number.isInteger(b.minutes) ||
+        b.minutes < 5 || b.minutes > 120) throw new Error("PROGRAM BLOCK");
+    blockIds.add(b.id);
+  }
+  const imports = T("program_imports"), seen = new Set(imports.map(r=>r.key));
+  let changed = false;
+  const record = key => { imports.push({key, day:today()}); seen.add(key); changed=true; };
+  for (const g of data.goals) {
+    const key = data.id+":goal:"+g.id;
+    if (seen.has(key)) continue;
+    if (!T("goals").some(x=>x.programSrc===key)) {
+      const pos = T("goals").reduce((m,x)=>Math.max(m,Number(x.pos)||0),0)+1;
+      T("goals").push({id:nextId("goals"),user_id:0,grp:g.grp,text:g.text.trim(),detail:g.detail.trim(),
+        pos,done_on:null,sphere:g.sphere,horizon:g.horizon,programSrc:key});
+    }
+    record(key);
+  }
+  for (const b of data.blocks) {
+    const key = data.id+":block:"+b.id;
+    if (seen.has(key)) continue;
+    if (!T("plan").some(x=>x.programSrc===key) && !T("tasks").some(x=>x.programSrc===key)) {
+      const cat=CATS.find(c=>c.k===planSphereKey(b.sphere))||CATS[1], occupied=planOf(b.day);
+      const earliest=b.day===today()?Math.max(540, Math.ceil(nowMin()/5)*5):540;
+      const candidates=[];
+      for(let m=Math.max(600,earliest);m+b.minutes<=1380;m+=5)candidates.push(m);
+      for(let m=earliest;m<600&&m+b.minutes<=1380;m+=5)candidates.push(m);
+      const from=candidates.find(m=>!occupied.some(e=>Number.isFinite(e.from)&&Number.isFinite(e.to)&&m<e.to&&m+b.minutes>e.from));
+      if(from===undefined){
+        // No room on the requested date: keep the complete item in Tasks rather than overlap or move existing events.
+        T("tasks").push({id:nextId("tasks"),user_id:0,day:b.day,text:b.title+"\n"+b.detail,detail:b.detail,done:0,project_id:-1,programSrc:key});
+      } else {
+        T("plan").push({id:nextId("plan"),day:b.day,from,to:from+b.minutes,title:b.title,detail:b.detail,
+          color:cat.c,sph:cat.k,nopomo:cat.k!=="j",progress:null,programSrc:key});
+      }
+    }
+    record(key);
+  }
+  if(changed)save();
+  return changed;
+}
+async function pullDaykProgram() {
+  const data=await ghGetJson("inbox/program.json");
+  if(data===null)return false;
+  // Materialize the user's existing repeats before choosing free intervals.
+  if(typeof planRepFill==="function")planRepFill();
+  if(typeof workPlanSyncAll==="function")workPlanSyncAll();
+  const changed=applyDaykProgram(data);
+  S.sync=S.sync||{}; S.sync.programAt=Date.now();
+  return changed;
+}
+
 async function syncNow(manual, shopOnly) {         // shop bot — при каждом открытии (не чаще раза в 20 мин), копия — раз в день
   if (syncBusy || !S.gh || !S.gh.token) return;
   syncBusy = true; S.sync = S.sync || {};
@@ -133,6 +205,9 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
     } catch (e) { S.sync.shopErr = String(e.message || e).slice(0,80); }
     try { await pullHealthSleep(); S.sync.sleepErr=null; } catch(e) { S.sync.sleepErr=String(e.message||e).slice(0,80); }
     try { await pullShopBookings(); S.sync.bookingsErr=null; } catch(e) { S.sync.bookingsErr=String(e.message||e).slice(0,80); }
+    let programChanged=false;
+    try { programChanged=await pullDaykProgram(); S.sync.programErr=null; }
+    catch(e){ S.sync.programErr=String(e.message||e).slice(0,80); }
     try { await pullInbox(); daykNormalizePlan(); daykPlanTomorrow(); S.sync.inboxErr = null; }
     catch (e) { S.sync.inboxErr = String(e.message || e).slice(0,80); }
     try { await pushReviewOutbox(); S.sync.reviewErr = null; }
@@ -152,11 +227,11 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
     let financeChanged=false;
     try { financeChanged=applyCompanyDebtAdjustments(await ghGetJson("inbox/company-debt.json")); S.sync.financeErr=null; }
     catch(e){ S.sync.financeErr=String(e.message||e).slice(0,80); }
-    if (shopOnly && !financeChanged) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
+    if (shopOnly && !financeChanged && !programChanged) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
     const payload = JSON.stringify({v: 2, exportedAt: new Date().toISOString(), runs: S.runs, tables: S.db});
     await ghPut("backup.json", payload, "backup " + today());
     S.sync.day = today(); S.sync.backupAt = Date.now(); S.sync.err = null; S.lastExport = Date.now();
-    save(); if (manual) toast("🔄 ГОТОВО"); if (screen === "set" || tab === "work") render();
+    save(); if (manual) toast("🔄 ГОТОВО"); if (programChanged || screen === "set" || tab === "work") render();
   } catch (e) {
     S.sync.err = String(e && e.message || e).slice(0, 80); save();
     syncNext = Date.now() + 10 * 60000;
@@ -385,9 +460,9 @@ function syncLabel() {
 function syncSetup() {
   const on = S.gh && S.gh.token;
   const sy = S.sync || {}, shopT = sy.shopAt ? new Date(sy.shopAt).toLocaleString("ru-RU", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : "—";
-  sheetOf(b => `<div class="stt">🔄 SHOP BOT → ПРИЛОЖЕНИЕ: ПРИ ОТКРЫТИИ\nКОПИЯ ДАННЫХ → ${GH_REPO}: РАЗ В ДЕНЬ\nСЕРВЕР ВЫЛОЖИЛ SHOP BOT: ${shopT}${sy.err ? "\n⚠ КОПИЯ: " + esc(sy.err) : ""}\n📥 ЗАДАЧИ: ${sy.inboxErr ? "⚠ " + esc(sy.inboxErr) : (sy.inboxAt ? new Date(sy.inboxAt).toLocaleString("ru-RU") : "НЕ ПРОВЕРЕНО")}\n📤 ОТЧЁТ ДЛЯ АНАЛИЗА: ${sy.outboxAt ? new Date(sy.outboxAt).toLocaleString("ru-RU") : "ЕЩЁ НЕ ОТПРАВЛЕН"}${sy.reviewErr ? "\n⚠ ОТЧЁТ: " + esc(sy.reviewErr) : ""}</div>` +
+  sheetOf(b => `<div class="stt">🔄 SHOP BOT → ПРИЛОЖЕНИЕ: ПРИ ОТКРЫТИИ\nКОПИЯ ДАННЫХ → ${GH_REPO}: РАЗ В ДЕНЬ\nСЕРВЕР ВЫЛОЖИЛ SHOP BOT: ${shopT}${sy.err ? "\n⚠ КОПИЯ: " + esc(sy.err) : ""}\n📥 ЗАДАЧИ: ${sy.inboxErr ? "⚠ " + esc(sy.inboxErr) : (sy.inboxAt ? new Date(sy.inboxAt).toLocaleString("ru-RU") : "НЕ ПРОВЕРЕНО")}\n🗓 ПЛАН И ЦЕЛИ: ${sy.programErr ? "⚠ " + esc(sy.programErr) : (sy.programAt ? new Date(sy.programAt).toLocaleString("ru-RU") : "НЕ ПРОВЕРЕНО")}\n📤 ОТЧЁТ ДЛЯ АНАЛИЗА: ${sy.outboxAt ? new Date(sy.outboxAt).toLocaleString("ru-RU") : "ЕЩЁ НЕ ОТПРАВЛЕН"}${sy.reviewErr ? "\n⚠ ОТЧЁТ: " + esc(sy.reviewErr) : ""}</div>` +
     (on ? b("🔄 СЕЙЧАС", () => { closeTop(); syncNow(true); }, "btn") : "") +
-    (on ? b("📥 ЗАГРУЗИТЬ ЗАДАЧИ", () => { closeTop(); pullInbox().then(() => { save(); toast("📥 ЗАДАЧИ ПРОВЕРЕНЫ"); if (tab === "plan") render(); }).catch(e => { S.sync = S.sync || {}; S.sync.inboxErr = String(e.message || e).slice(0,80); save(); toast("⚠ ЗАДАЧИ: " + S.sync.inboxErr); }); }, "btn") : "") +
+    (on ? b("📥 ЗАГРУЗИТЬ ЗАДАЧИ", () => { closeTop(); pullDaykProgram().then(changed => pullInbox().then(() => changed)).then(changed => { save(); toast("📥 ЗАДАЧИ И ЦЕЛИ ПРОВЕРЕНЫ"); if (changed || tab === "plan") render(); }).catch(e => { S.sync = S.sync || {}; S.sync.inboxErr = String(e.message || e).slice(0,80); save(); toast("⚠ ЗАДАЧИ: " + S.sync.inboxErr); }); }, "btn") : "") +
     (on ? b("📤 ОТПРАВИТЬ ОТЧЁТ", () => { closeTop(); S.sync = S.sync || {}; S.sync.outboxFingerprint = null; pushReviewOutbox().then(() => { save(); toast("📤 ОТЧЁТ ОТПРАВЛЕН"); }).catch(e => { S.sync.reviewErr = String(e.message || e).slice(0,80); save(); toast("⚠ ОТЧЁТ: " + S.sync.reviewErr); }); }, "btn") : "") +
     b(on ? "🔑 СМЕНИТЬ ТОКЕН" : "🔑 ВСТАВИТЬ ТОКЕН", () => { closeTop(); askText("ТОКЕН GITHUB (github_pat_…)", t => {
       t = t.trim(); if (!/^(github_pat_|ghp_)\w+/.test(t)) { toast("ЭТО НЕ ТОКЕН"); return false; }
