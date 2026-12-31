@@ -54,7 +54,7 @@ function statsText() {
     if (ns) L.push(`• дней без сна за 30 дней: ${ns}`);
   }
   const mm = monthMoney(today().slice(0, 7));
-  if (mm.n || mm.spend) L.push("", `💼 ${MON[+today().slice(5, 7) - 1]}: ${mm.n} см. · ставка ${fmtRub(mm.e)} · бонусы ${fmtRub(mm.t)} · траты ${fmtRub(mm.spend)} · итого ${fmtRub(mm.net)}`);
+  if (mm.n || mm.spend) L.push("", `💼 ${MON[+today().slice(5, 7) - 1]}: ${mm.n} см. · ставка ${fmtRub(mm.e)} · бонусы ${mm.bonus==null?'—':fmtRub(mm.bonus)} · траты ${fmtRub(mm.spend)} · отложено ${mm.net==null?'—':fmtRub(mm.net)}`);
   return L.join("\n");
 }
 // ---------------------------------------------------------------- вся история
@@ -64,12 +64,10 @@ function historyRows() {
   const y0 = +days[0].slice(0, 4), y1 = +today().slice(0, 4), out = [];
   const trainDays = {}; T("set_logs").filter(r=>Number(r.reps)>0).forEach(r => { (trainDays[r.day.slice(0, 4)] = trainDays[r.day.slice(0, 4)] || new Set()).add(r.day); });
   for (let y = y1; y >= y0; y--) {
-    const yy = String(y), ws = T("work_days").filter(w => w.day.startsWith(yy) && (w.hours != null || w.earned != null));
-    const e = ws.reduce((s, w) => s + (w.earned || 0), 0), t0 = ws.reduce((s, w) => s + (w.tips || 0), 0), h = ws.reduce((s, w) => s + (w.hours || 0), 0);
-    const shop = T("shop_inc").filter(r => r.day.startsWith(yy)).reduce((s, r) => s + (r.amount || 0), 0);
-    const sp = T("spend_log").filter(r => r.day.startsWith(yy)).reduce((s, r) => s + (r.amount || 0), 0);
+    const yy = String(y);
+    const totals=periodMoney(yy+"-01-01",yy===String(y1)?today():yy+"-12-31");
     const hl = T("habit_logs").filter(r => r.day.startsWith(yy) && !r.autoMissed);
-    out.push({yy, n: ws.length, h, e, t: t0 + shop, sp, net: e + t0 + shop - sp, train: trainDays[yy] ? trainDays[yy].size : 0, yes: hl.filter(r => r.status === "yes").length, no: hl.filter(r => r.status === "no").length});
+    out.push({yy, n:totals.n, h:totals.h, e:totals.e, t:totals.bonus, sp:totals.spend, net:totals.net, train: trainDays[yy] ? trainDays[yy].size : 0, yes: hl.filter(r => r.status === "yes").length, no: hl.filter(r => r.status === "no").length});
   }
   return out;
 }
@@ -129,10 +127,7 @@ function renderStats() {
   const d=today(), ym=d.slice(0,7);
   const from=statsPeriod==="week"?addDays(d,-6):statsPeriod==="month"?ym+"-01":statsPeriod==="year"?d.slice(0,4)+"-01-01":"0000-01-01";
   const within=r=>r.day&&r.day>=from&&r.day<=d;
-  const ws=T("work_days").filter(r=>within(r)&&(r.hours!=null||r.earned!=null));
-  const income=ws.reduce((n,r)=>n+Number(r.earned||0)+Number(r.tips||0),0)+T("shop_inc").filter(within).reduce((n,r)=>n+Number(r.amount||0),0);
-  const spend=T("spend_log").filter(within).reduce((n,r)=>n+Number(r.amount||0),0);
-  const mm={e:income,t:0,spend,net:income-spend,n:ws.length};
+  const mm=periodMoney(from,d),rub=v=>v==null?"—":fmtRub(v);
   const recent=S.runs.filter(r=>within(r)&&r.routine==="УТРО");
   const tk=T("tasks").filter(within);
   const workouts=new Set(T("set_logs").filter(r=>within(r)&&Number(r.reps)>0).map(r=>r.day)).size;
@@ -141,14 +136,14 @@ function renderStats() {
   const line=(label,value)=>'<div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0"><span>'+esc(label)+'</span><strong>'+esc(String(value))+'</strong></div>';
   const fold=(label,html)=>'<details style="margin:14px 0;padding:12px;background:#1c1c1c;border-radius:12px"><summary style="cursor:pointer">'+label+'</summary>'+html+'</details>';
   shell('<div class="title">📊 СТАТИСТИКА</div><div style="display:flex;gap:4px">'+[["week","7 дней"],["month","Месяц"],["year","Год"],["all","Всё"]].map(([k,l])=>'<button data-period="'+k+'" style="flex:1;padding:10px 4px;border-radius:8px;background:'+(statsPeriod===k?"#555":"#222")+'">'+l+'</button>').join("")+'</div><div class="sec">💰 ФИНАНСЫ</div>'+
-    line("Доход",fmtRub(mm.e+mm.t))+line("Расходы",fmtRub(mm.spend))+line("Остаток",fmtRub(mm.net))+line("Смен",mm.n)+
+    line("Доход",rub(mm.income))+line("Расходы",rub(mm.spend))+line("Отложено",rub(mm.net))+line("gal факт",rub(mm.fact))+line("Смен",mm.n)+
     '<div class="sec">💪 ЗДОРОВЬЕ</div>'+line("Тренировки (дни)",workouts)+
     '<div class="sec">🚿 УХОД</div>'+line("Контрастные циклы",checks.length?checks.reduce((n,c)=>n+["cold1","cold2","cold3"].filter(k=>c[k]).length,0):"—")+line("🦷 Зубы",count("teeth"))+line("🧴 Волосы",count("hair"))+line("Ретиналь",count("retil"))+
     '<div class="sec">📈 ЭФФЕКТИВНОСТЬ</div>'+line("Утренние ритуалы (записи)",recent.length)+line("Задачи",tk.filter(t=>t.done).length+"/"+tk.length)+
     fold("Привычки · неделя",renderHabitWeek())+
     fold("🚭 Никотин / 🔎 Найти своё",progressProgramsHtml())+
     fold("Отказ от привычек",habits().filter(h=>h.active!==0&&h.kind==="quit").map(h=>line(h.name,quitDays(h)+" дн. · рекорд "+quitBest(h))).join(""))+
-    fold("История финансов",rows.map(r=>B(r.yy+" · "+r.n+" см. · "+fmtN(r.net)+"₽",()=>{tab="work";screen="work";wv={v:"rmenu",yy:r.yy};render();})).join(""))+
+    fold("История финансов",rows.map(r=>B(r.yy+" · "+r.n+" см. · "+(r.net==null?"—":fmtN(r.net)+"₽"),()=>{tab="work";screen="work";wv={v:"rmenu",yy:r.yy};render();})).join(""))+
     fold("Привычки за всё время",'<div class="pre">'+all.join("\n")+'</div>')+
     fold("Расходы по категориям",rows.map(r=>line(r.yy,spendByCat(r.yy)||"—")).join(""))+
     B("📊💪 ТРЕНИРОВКИ",()=>{screen="tstats";render();})+B("⬅",()=>{screen="set";tab="set";render();}));

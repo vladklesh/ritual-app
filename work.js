@@ -178,38 +178,56 @@ function workedForMoney(w) {
   if(w.paid_on || w.src || kvGet("endok:"+w.id)==="1") return true;
   return (w.day < today() && w.tips != null) || (w.hours != null && w.earned != null && !!w.t_from && !!w.t_to && shiftEnd(w) <= new Date());
 }
-function jjAccrued(prefix) { return S.sync?.bonusAt ? (S.db.shop_bonus||[]).filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
-function jjFact(prefix) { return prefix.slice(0,7)<"2026-11" && prefix.length>=7 ? null : prefix.length===4 && prefix<"2026" ? null : S.sync?.shopAt ? T("shop_inc").filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
+function jjAccrued(prefix) { return (S.sync?.bonusAt || (S.db.shop_bonus||[]).length) ? (S.db.shop_bonus||[]).filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
+function jjFact(prefix) { return prefix.slice(0,7)<"2026-11" && prefix.length>=7 ? null : prefix.length===4 && prefix<"2026" ? null : (S.sync?.shopAt || T("shop_inc").length) ? T("shop_inc").filter(r=>r.day.startsWith(prefix)).reduce((a,r)=>a+Number(r.amount||0),0) : null; }
 function dayBonus(day) { return Math.max(0,T("work_days").filter(w=>w.day===day && workedForMoney(w)).reduce((a,w)=>a+Number(w.tips||0),0)+(Number(S.tipAdjust?.[day])||0)); }
+// Общий доход — начисления; отложено с 2027 г. — полученные деньги.
+function moneyRange(from,to) {
+  const within=d=>typeof d==="string"&&d>=from&&d<=to;
+  const ws=T("work_days").filter(w=>within(w.day)&&(w.hours!=null||w.earned!=null)&&workedForMoney(w));
+  const sum=f=>ws.reduce((s,w)=>s+(f(w)||0),0);
+  const spend=T("spend_log").filter(r=>within(r.day)).reduce((s,r)=>s+Number(r.amount||0),0);
+  const e=sum(netEarn), paid=T("work_days").filter(w=>within(w.paid_on)).reduce((s,w)=>s+netEarn(w),0);
+  const t=[...new Set([...T("work_days").filter(w=>within(w.day)&&workedForMoney(w)).map(w=>w.day),...Object.keys(S.tipAdjust||{}).filter(within)])].reduce((s,d)=>s+dayBonus(d),0);
+  const shopSum=(table,stamp)=>S.sync?.[stamp]||T(table).length?T(table).filter(r=>within(r.day)).reduce((s,r)=>s+Number(r.amount||0),0):null;
+  const accrued=to<"2026-01-01"?0:shopSum("shop_bonus","bonusAt");
+  const fact=to<"2026-11-01"?null:shopSum("shop_inc","shopAt");
+  const bonus=accrued==null?null:accrued+t;
+  const income=bonus==null?null:e+bonus;
+  const cash=from>="2027-01-01";
+  const net=cash?(fact==null?null:paid+t+fact-spend):(income==null?null:income-spend);
+  return {n:ws.length,h:sum(w=>w.hours),worked:new Set(ws.map(w=>w.day)).size,e,paid,t,accrued,fact,bonus,income,spend,net,shop:fact};
+}
 function monthMoney(ym) {
-  const a = ym + "-01", b = ymAdd(ym, 1) + "-01";
-  const ws = T("work_days").filter(w => w.day >= a && w.day < b && (w.hours != null || w.earned != null) && workedForMoney(w));
-  const sum = f => ws.reduce((s, w) => s + (f(w) || 0), 0);
-  const spend = T("spend_log").filter(r => r.day >= a && r.day < b).reduce((s, r) => s + (r.amount || 0), 0);
-  const last = [addDays(b, -1), new Date().getHours()>=23?today():addDays(today(), -1)].sort()[0];
-  const all = T("work_days").map(w => w.day).sort()[0];
-  const start = a;
-  const elapsed = Math.max(daysBetween(start, last) + 1, 0);
-  const worked = new Set(T("work_days").filter(w => w.day >= start && w.day <= last && workedForMoney(w)).map(w => w.day)).size;
-  const shop = T("shop_inc").filter(r => r.day >= a && r.day < b).reduce((s, r) => s + (r.amount || 0), 0);
-  const e = sum(netEarn), t = [...new Set([...T("work_days").filter(w=>workedForMoney(w)).map(w=>w.day),...Object.keys(S.tipAdjust||{})])].filter(d=>d>=a&&d<b).reduce((v,d)=>v+dayBonus(d),0);
-  return {n: ws.length, h: sum(w => w.hours), e, t, shop, spend, net: e + t - spend, chill: Math.max(elapsed - worked, 0) + Object.keys(S.workDayNotes||{}).filter(d=>d>=a&&d<b&&d>last&&/^отдых(?:\s|[.,:;—-]|$)/i.test(S.workDayNotes[d])&&!T("work_days").some(w=>w.day===d)).length};
+  const a=ym+"-01",b=ymAdd(ym,1)+"-01",end=addDays(b,-1);
+  const m=moneyRange(a,end);
+  const last=[end,new Date().getHours()>=23?today():addDays(today(),-1)].sort()[0];
+  const elapsed=Math.max(daysBetween(a,last)+1,0);
+  const workedToLast=new Set(T("work_days").filter(w=>w.day>=a&&w.day<=last&&workedForMoney(w)).map(w=>w.day)).size;
+  const notedRest=Object.keys(S.workDayNotes||{}).filter(d=>d>=a&&d<b&&d>last&&/^отдых(?:\s|[.,:;—-]|$)/i.test(S.workDayNotes[d])&&!T("work_days").some(w=>w.day===d)).length;
+  return {...m,chill:Math.max(elapsed-workedToLast,0)+notedRest};
+}
+// Сумма за период (включая переход через 01.01.2027) без смешения формул.
+function periodMoney(from,to) {
+  if(from>to)return {n:0,e:0,paid:0,t:0,accrued:0,fact:0,bonus:0,income:0,spend:0,net:0,worked:0,h:0};
+  if(from>="2027-01-01"||to<"2027-01-01")return moneyRange(from,to);
+  const a=moneyRange(from,"2026-12-31"),b=moneyRange("2027-01-01",to);
+  return Object.fromEntries(Object.keys(a).map(k=>[k,k==="fact"||k==="shop"?(a[k]==null&&b[k]==null?null:(a[k]||0)+(b[k]||0)):a[k]==null||b[k]==null?null:a[k]+b[k]]));
 }
 function reportText(ym) {
-  const m = monthMoney(ym), name = MON[+ym.slice(5, 7) - 1];
-  return [`💼 ${name} ${ym.slice(0, 4)}`, `СМЕН: ${m.n}   — ОТДЫХ: ${m.chill} ДН.`, `➕ ${fmtRub(m.e)}`, `🎁 БОНУС ЖЖ: ${jjAccrued(ym)==null?"—":fmtRub(jjAccrued(ym))}`, `💰 БОНУС ФАКТ: ${jjFact(ym)==null?"—":fmtRub(jjFact(ym))}`, `БОНУС +: ${fmtRub(m.t)}`, `💰 ОБЩИЙ ДОХОД: ${fmtRub(Number(m.e)+Number(m.t))}`, `➖ ${fmtRub(m.spend)}`, `ЧИСТЫЙ 💰 ${fmtRub(m.net)}`].join("\n");
+  const m=monthMoney(ym),name=MON[+ym.slice(5,7)-1],rub=v=>v==null?"—":fmtRub(v);
+  return [`💼 ${name} ${ym.slice(0,4)}`,`РАБОЧИХ: ${m.worked} · 💤 ${m.chill} ДН.`,`СТАВКА: ${rub(m.e)}`,`G-AL: ${rub(m.accrued)}`,`БОНУС: ${rub(m.t)}`,`💰 ОБЩИЙ ДОХОД: ${rub(m.income)}`,`➖ ${rub(m.spend)}`,`💵 ОТЛОЖЕНО: ${rub(m.net)}`,`gal факт: ${rub(m.fact)}`].join("\n");
 }
 function yearText(yy) {
-  const L = [`🗓 ${yy}`, "МЕС · СМЕН · СТАВКА+БОНУСЫ − ТРАТЫ = ИТОГО"], tot = {n: 0, e: 0, t: 0, spend: 0, net: 0, chill: 0};
-  for (let m = 1; m <= 12; m++) {
-    const x = monthMoney(`${yy}-${pad(m)}`);
-    if (!(x.n || x.spend)) continue;
-    L.push(`${MON[m - 1].slice(0, 3)} · ${x.n} · ${fmtN(x.e + x.t)} − ${fmtN(x.spend)} = ${fmtN(x.net)}₽`);
-    Object.keys(tot).forEach(k => tot[k] += x[k]);
+  const L=[`🗓 ${yy}`,"МЕС · РАБОЧИХ · СТАВКА · БОНУС · РАСХОД · ОТЛОЖЕНО"],rub=v=>v==null?"—":fmtN(v);
+  let saved=0,known=true,worked=0,chill=0;
+  for(let m=1;m<=12;m++){
+    const ym=yy+"-"+pad(m);if(ym>today().slice(0,7))continue;
+    const x=monthMoney(ym);
+    L.push(`${MON[m-1].slice(0,3)} · ${x.worked} · ${rub(ym>="2027-01"?x.paid:x.e)} · ${rub(x.bonus)} · ${rub(x.spend)} · ${rub(x.net)}`);
+    worked+=x.worked;chill+=x.chill;if(x.net==null)known=false;else saved+=x.net;
   }
-  L.push(`ВСЕГО: ${tot.n} СМ. · ИТОГО ${fmtRub(tot.net)} (СТАВКА ${fmtRub(tot.e)}, БОНУСЫ ${fmtRub(tot.t)}, ТРАТЫ −${fmtRub(tot.spend)}) · ЧИЛ ${tot.chill} ДН.`);
-  const unp = unpaidRows().filter(r => r.day.slice(0, 4) === yy);
-  if (unp.length) L.push(`СТАВКА НЕ ПОЛУЧЕНА: ${fmtRub(unp.reduce((s, r) => s + r.earned, 0))} (${unp.length} СМ.)`);
+  L.push(`ВСЕГО: 👨‍🔧 ${worked} · 💤 ${chill} · 🏦 ${known?fmtRub(saved):"—"}`);
   return L.join("\n");
 }
 function unpaidRows(pid) {
@@ -316,7 +334,11 @@ let _acts = [], wv = {v: "main"};
 const WEXT = {};                                  // экраны из других файлов (долги и т. д.)
 const B = (label, fn, cls) => `<button class="${cls || "btn"}" data-a="${_acts.push(fn) - 1}">${label}</button>`;
 function W(html) {
+  const prev=document.querySelector(".work-pay-wrap[data-report],.work-year-wrap[data-report]");
+  const prior=prev?{key:prev.dataset.report,left:prev.scrollLeft,top:document.getElementById("body")?.scrollTop||0}:null;
   shell(html);
+  const next=document.querySelector(".work-pay-wrap[data-report],.work-year-wrap[data-report]");
+  if(prior&&next?.dataset.report===prior.key){next.scrollLeft=prior.left;const body=document.getElementById("body");if(body)body.scrollTop=prior.top;}
   document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => _acts[+b.dataset.a]());
 }
 const wgo = (v, o) => { wv = Object.assign({v}, o || {}); renderWork(); };
@@ -694,39 +716,37 @@ function paymentDetails(ym) {
   const money=v=>v==null?"—":esc(fmtRub(v));
   const desc=(w,i)=>'<td data-pay-edit="desc" data-pay-row="'+i+'"><div class="work-pay-desc">'+esc(w.bonusOnly?((S.workDayNotes||{})[w.day]||(w.rest?"Отдых":"—")):wplace(w).name+(w.note?" · "+w.note:""))+' ✏️</div></td>';
   const m=monthMoney(ym);
-  const days=new Set(rows.filter(w=>!w.bonusOnly&&workedForMoney(w)).map(w=>w.day)).size;
-  const footer='<tr style="font-weight:bold"><td>Итого</td><td><div style="display:grid;grid-template-columns:repeat(3,max-content);gap:3px 8px;white-space:nowrap"><span>👨‍🔧 '+days+'</span><span>💰 '+money(m.e+m.t)+'</span><span>➖ '+money(m.spend)+'</span><span>💤 '+m.chill+'</span><span style="grid-column:span 2">💵 '+money(m.net)+'</span></div></td><td>'+money(m.e)+'</td><td>'+money(jjAccrued(ym))+'</td><td>'+money(m.t)+'</td><td>'+money(rows.reduce((a,w)=>a+Number(w.exp||0),0))+'</td><td>'+money(jjFact(ym))+'</td></tr>';
-  return '<div class="work-pay-wrap"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>Бонус</th><th>Бонус +</th><th>Доп. траты</th><th>Бонус факт</th></tr></thead><tbody>'+rows.map((w,i)=>w.pending?'<tr style="background:#222;color:#aaa"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td>—</td><td>'+money(jjFact(w.day))+'</td></tr>':w.rest?'<tr class="rest" style="background:#842b32;color:#fff"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td>—</td><td>'+money(jjFact(w.day))+'</td></tr>':'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>'+money(netEarn(w))+(mcgOwnTax(w)?'<small> (−'+money(mcgOwnTax(w))+')</small>':'')+'</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td><td>'+money(jjFact(w.day))+'</td></tr>').join('')+'</tbody><tfoot>'+footer+'</tfoot></table></div><div class="work-pay-totals">🟢 = '+esc(total(true))+'　🟠 '+esc(total(false))+'</div>';
+  const days=m.worked;
+  const footer='<tr style="font-weight:bold"><td>Итого</td><td><div style="display:grid;grid-template-columns:repeat(3,max-content);gap:3px 8px;white-space:nowrap"><span>👨‍🔧 '+days+'</span><span>💰 '+money(m.income)+'</span><span>➖ '+money(m.spend)+'</span><span>💤 '+m.chill+'</span><span style="grid-column:span 2">💵 '+money(m.net)+'</span></div></td><td>'+money(m.e)+'</td><td>'+money(m.accrued)+'</td><td>'+money(m.t)+'</td><td>'+money(rows.reduce((a,w)=>a+Number(w.exp||0),0))+'</td><td>'+money(m.fact)+'</td></tr>';
+  return '<div class="work-pay-wrap" data-report="month-'+esc(ym)+'"><table class="work-pay-table"><thead><tr><th>Дата</th><th>Компания / название</th><th>Ставка</th><th>G-AL</th><th>Бонус</th><th>Доп. траты</th><th>gal факт</th></tr></thead><tbody>'+rows.map((w,i)=>w.pending?'<tr style="background:#222;color:#aaa"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td>—</td><td>'+money(jjFact(w.day))+'</td></tr>':w.rest?'<tr class="rest" style="background:#842b32;color:#fff"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>—</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td>—</td><td>'+money(jjFact(w.day))+'</td></tr>':'<tr class="'+(w.paid_on?'paid':'waiting')+'"><td>'+esc(ddmm(w.day))+'</td>'+desc(w,i)+'<td>'+money(netEarn(w))+(mcgOwnTax(w)?'<small> (−'+money(mcgOwnTax(w))+')</small>':'')+'</td><td>'+money(jjAccrued(w.day))+'</td><td data-pay-edit="tips" data-pay-row="'+i+'">'+money(dayBonus(w.day))+' ✏️</td><td data-pay-edit="exp" data-pay-row="'+i+'">'+money(w.exp)+'</td><td>'+money(jjFact(w.day))+'</td></tr>').join('')+'</tbody><tfoot>'+footer+'</tfoot></table></div><div class="work-pay-totals">🟢 = '+esc(total(true))+'　🟠 '+esc(total(false))+'</div>';
 }
 function wRep() { W(`<div class="pre">${esc("💼 "+MON[+wv.ym.slice(5,7)-1]+" "+wv.ym.slice(0,4))}</div>${paymentDetails(wv.ym)}<div class="r2">${B("◀", () => wgo("rep", {ym: ymAdd(wv.ym, -1)}))}${B("▶", () => wgo("rep", {ym: ymAdd(wv.ym, 1)}))}${B("🗓 ГОД", () => wgo("year", {yy: wv.ym.slice(0, 4)}))}</div>` + B("⬅", () => wgo("rmenu"))); bindPaymentDetails(); }
 function bindPaymentDetails() { document.querySelectorAll("[data-pay-edit]").forEach(el=>{el.style.cursor="pointer";el.onclick=()=>{const w=paymentDetails.rows[Number(el.dataset.payRow)], k=el.dataset.payEdit;if(!w)return;if(k==="desc"){const old=w.bonusOnly?((S.workDayNotes||{})[w.day]||(w.rest?"Отдых":"")):(w.note||"");askText("ОПИСАНИЕ "+ddmm(w.day)+" · сейчас: "+old+" · для очистки введи —",t=>{const note=t.trim()==="—"?"":t.trim();if(w.bonusOnly){S.workDayNotes=S.workDayNotes||{};if(note)S.workDayNotes[w.day]=note;else delete S.workDayNotes[w.day];}else{w.note=note;workPlanSync(w);}save();renderWork();return true;});return;}if(!["tips","exp"].includes(k))return;askText((k==="tips"?"РУЧНЫЕ БОНУСЫ / ЧАЕВЫЕ (без ShopBot), сейчас "+fmtRub(dayBonus(w.day)):"ДОП. ТРАТЫ")+" "+ddmm(w.day)+" · новая сумма или +300 / -300",t=>{if(k==="tips"){const raw=t.trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?\d+(\.\d+)?$/.test(raw))return false;const a=Number(raw);if(!Number.isFinite(a))return false;S.tipAdjust=S.tipAdjust||{};S.tipAdjust[w.day]=(Number(S.tipAdjust[w.day])||0)+(/^[+-]/.test(raw)?a:a-dayBonus(w.day));}else{if(w.bonusOnly)return false;const add=t.trim().startsWith("+"),a=parseSum(add?t.trim().slice(1):t);if(a==null)return false;w[k]=add?(w[k]||0)+a:a;}save();renderWork();return true;});};}); }
 function wYear() {
-  const yy=String(wv.yy), target=200000, rows=[];
-  const inMonth=(d,ym)=>typeof d==="string"&&d.slice(0,7)===ym;
+  const yy=String(wv.yy),target=200000,rows=[];
   for(let m=1;m<=12;m++){
-    const ym=yy+"-"+pad(m); if(ym>today().slice(0,7)){rows.push({ym,m,future:true});continue;}
+    const ym=yy+"-"+pad(m);
+    if(ym>today().slice(0,7)){rows.push({m,future:true});continue;}
     const x=monthMoney(ym);
-    const paid=T("work_days").filter(w=>inMonth(w.paid_on,ym)).reduce((a,w)=>a+netEarn(w),0);
-    const shop=T("shop_inc").filter(r=>inMonth(r.day,ym)).reduce((a,r)=>a+Number(r.amount||0),0);
-    const bonus=x.t;
-    const received=paid+bonus, balance=received-x.spend;
-    const raw=kvGet("deposit-month:"+ym), saved=raw==null||raw===""?null:Number(raw);
-    rows.push({ym,m,x,paid,shop,bonus,received,balance,saved,accrued:jjAccrued(ym),fact:jjFact(ym)});
+    rows.push({m,wage:ym>="2027-01"?x.paid:x.e,bonus:x.bonus,spend:x.spend,saved:x.net,worked:x.worked,chill:x.chill,fact:x.fact});
   }
-  const cell=(v)=>'<td style="padding:8px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid #333">'+(v==null?"—":fmtN(v))+'</td>';
-  const total=k=>rows.reduce((a,r)=>a+Number(r[k]||0),0);
-  const elapsed=rows.filter(r=>!r.future), known=elapsed.filter(r=>r.saved!=null), saved=total("saved");
-  const head=["Мес","Бонус","Бонус +","Доход*","Расход","Остаток*","Отложено","Цель","± 200 тыс.","Бонус факт"];
-  const delta=n=>n==null?"—":(n>=target?"+":"−")+fmtN(Math.abs(n-target));
-  let html='<div class="pre">🗓 '+esc(yy)+' · ЦЕЛЬ 200 000 ₽ / МЕС</div><div style="overflow-x:auto"><table style="border-collapse:collapse;font-size:12px;width:100%"><thead><tr>'+head.map(h=>'<th style="padding:8px 3px;text-align:right">'+h+'</th>').join("")+'</tr></thead><tbody>';
+  const elapsed=rows.filter(r=>!r.future),known=elapsed.filter(r=>r.saved!=null);
+  const sum=k=>elapsed.some(r=>r[k]==null)?null:elapsed.reduce((n,r)=>n+Number(r[k]||0),0);
+  const saved=sum("saved"),fact=elapsed.some(r=>r.fact!=null)?elapsed.reduce((n,r)=>n+Number(r.fact||0),0):null;
+  const cell=v=>'<td>'+(v==null?"—":fmtN(v))+'</td>';
+  const delta=v=>v==null?"—":(v>=0?"+":"−")+fmtN(Math.abs(v));
+  const deltaCell=v=>'<td class="year-delta '+(v==null?"":v>=0?"good":"bad")+'">'+delta(v)+'</td>';
+  const heads=[["🗓","Месяц"],["💰","Ставка"],["🎁","Бонус: G-AL + Бонус"],["➖","Расход"],["💵","Отложено"],["±200k","Отклонение от 200 000 ₽"],["👨‍🔧","Рабочие дни"],["💤","Выходные дни"],["💸","gal факт"]];
+  let html='<div class="pre">🗓 '+esc(yy)+' · ЦЕЛЬ 200 000 ₽ / МЕС</div><div class="work-year-wrap" data-report="year-'+esc(yy)+'"><table class="work-year-table"><thead><tr>'+heads.map(([h,label])=>'<th scope="col" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+h+'</th>').join("")+'</tr></thead><tbody>';
   for(const r of rows){
-    if(r.future){html+="<tr><td>"+esc(MON[r.m-1].slice(0,3))+"</td>"+cell(null).repeat(9)+"</tr>";continue;}
-    const pct=r.saved==null?"—":Math.round(r.saved/target*100)+"%";
-    const color=r.saved==null?"#999":r.saved>=target?"#56c78a":"#e87979";
-    html+='<tr><td>'+esc(MON[r.m-1].slice(0,3))+'</td>'+cell(r.accrued)+cell(r.bonus)+cell(r.received)+cell(r.x.spend)+cell(r.balance)+cell(r.saved)+'<td style="text-align:right;color:'+color+'">'+B(pct,()=>askText("ФАКТИЧЕСКИ ОТЛОЖЕНО НА ВКЛАД · "+r.ym,t=>{const n=parseSum(t);if(n==null)return false;kvPut("deposit-month:"+r.ym,n);renderWork();return true;}),"btn sm")+'</td><td style="text-align:right;white-space:nowrap;color:'+color+'">'+delta(r.saved)+'</td>'+cell(r.fact)+'</tr>';
+    html+='<tr><th scope="row">'+esc(MON[r.m-1].slice(0,3))+'</th>';
+    html+=r.future?cell(null).repeat(8):cell(r.wage)+cell(r.bonus)+cell(r.spend)+cell(r.saved)+deltaCell(r.saved==null?null:r.saved-target)+cell(r.worked)+cell(r.chill)+cell(r.fact);
+    html+='</tr>';
   }
-  html+='<tr><th>Итого</th>'+cell(jjAccrued(yy))+cell(total("bonus"))+cell(total("received"))+cell(elapsed.reduce((a,r)=>a+r.x.spend,0))+cell(total("balance"))+cell(known.length?saved:null)+'<td style="text-align:right">'+(known.length===elapsed.length&&elapsed.length?(Math.round(saved/(target*elapsed.length)*1000)/10)+"%":"—")+'</td><td style="text-align:right;white-space:nowrap">'+(known.length===elapsed.length&&elapsed.length?((saved-target*elapsed.length>=0?"+":"−")+fmtN(Math.abs(saved-target*elapsed.length))):"—")+'</td>'+cell(jjFact(yy))+'</tr></tbody></table></div>';
-  html+='<div class="pre">🏦 Отложено: '+(known.length?fmtRub(saved):"нет данных")+'<br>Цель выполнена: '+known.filter(r=>r.saved>=target).length+' из '+elapsed.length+' мес. · заполнено '+known.length+'<br>Нажми на % для ввода суммы вклада. Итог цели доступен после заполнения всех прошедших месяцев и текущего месяца.<br>* Расчётный поток: ставка по paid_on, бонусы по дате записи, ShopBot отдельно, только статистика. Бонус факт доступен с ноября 2026; ранние выплаты неизвестны. Начисления не входят в доход.</div>';
+  html+='</tbody><tfoot><tr><th scope="row">Итого</th>'+cell(sum("wage"))+cell(sum("bonus"))+cell(sum("spend"))+cell(saved)+deltaCell(saved==null||!elapsed.length?null:saved-target*elapsed.length)+cell(sum("worked"))+cell(sum("chill"))+cell(fact)+'</tr></tfoot></table></div>';
+  html+='<div class="work-year-summary">🏦 Отложено: '+(saved==null?"—":fmtRub(saved))+'<br>Цель: '+known.filter(r=>r.saved>=target).length+' из '+elapsed.length+' мес.'+(known.length<elapsed.length?' · нет данных: '+(elapsed.length-known.length):'')+'</div>';
+  const note=yy>="2027"?"💵 = полученная ставка + Бонус + gal факт − расход. 🎁 = G-AL + Бонус.":"💵 = ставка за смены + G-AL + Бонус − расход. 🎁 = G-AL + Бонус.";
+  html+='<div class="work-year-note">'+esc(note+" 💸 = gal факт."+(yy==="2026"?" gal факт доступен с ноября.":""))+'</div>';
   W(html+B("⬅",()=>wgo("rmenu",{yy:wv.yy})));
 }
 
