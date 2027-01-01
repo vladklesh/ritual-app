@@ -378,7 +378,7 @@ function openEv(id, day, from) {
 #evs .ev-check-row button,#evs #eaddcheck{background:#292929;border-radius:8px;min-height:38px;padding:5px 8px;font-size:16px;color:#ddd}
 #evs #eaddcheck{width:100%;margin:4px 0;color:#a7e8ba;font-size:14px}
 #evs .ev-goal-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
-#evs #evreason,#evs #evgoal{background:#252525;border-radius:9px}
+#evs #evreason,#evs #evgoal{background:#252525;color:#fff;color-scheme:dark;border-radius:9px}
 #evs #evreview{border-radius:11px;background:#181818;padding:8px;margin:7px 0!important}
 #evs #evreview summary{color:#ddd;font-size:14px}
 #evs .ev-review-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}
