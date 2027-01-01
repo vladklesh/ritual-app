@@ -115,7 +115,7 @@ function setStatus(hid, status, day) {
   else if (r) r.status = status; else L.push({habit_id: hid, day, status});
   save();
 }
-function quitDays(h) { return h.since ? daysBetween(h.since, today()) : 0; }
+function quitDays(h) { const n=typeof trackedQuitDays==="function"?trackedQuitDays(h):null; return n===null?(h.since ? Math.max(0,daysBetween(h.since, today())) : 0):n; }
 function dayItems(day) {
   closeMissedHabits();                     // утренние и вечерние шаги свёрнуты в ритуалы
   const raw = dayItemsRaw(day), out = [];
@@ -172,7 +172,8 @@ function itemLabel(it) {
   if (it.typ === "w") return "ДОБАВИТЬ ВЕС: " + it.name.toUpperCase() + " (СЕЙЧАС " + (getKg(it.name, null) ?? 0) + " КГ)\nНАПИШИ, СКОЛЬКО КГ ДОБАВИЛ";
   if (it.kind === "quit") {
     const kc = isAbstain(it.name) ? T("abstain_log").filter(a => a.habit_id === it.id && a.kind === "sex").length : 0;
-    return it.name + " · " + it.days + " ДН." + (kc ? " · 💋" + kc : "");
+    const c=typeof quitConfirmedStats==="function"?quitConfirmedStats(it.h):null;
+    return it.name + " · " + (c&&!c.ever&&!quitTracker(it.h)?"НЕТ ОТМЕТОК":it.days+" ДН.") + (kc ? " · 💋" + kc : "");
   }
   if (it.name === N_START) return "☀ НАЧАТЬ ДЕНЬ";
   if (it.h && it.h.charismaGoal) return it.name + "\nГолос 5 мин · дикция 5 мин · разбор 2 мин\nПрактика: один осознанный разговор";
@@ -187,6 +188,7 @@ function answer(it, a) {
   const day = today();
   if (it.typ === "w") { const f = T("weight_flags").find(x => x.id === it.id); if (f) f.status = "no"; save(); return false; }
   if (it.kind === "quit") {
+    if(typeof quitTrackerAnswer==="function"&&quitTrackerAnswer(it.h,a,day))return false;
     if (a === "y") setStatus(it.id, "yes");
     else {                                    // срыв: счётчик в ноль, рекорд сохраняется
       T("quit_log").push({habit_id: it.id, day, streak: quitDays(it.h)});
@@ -560,7 +562,9 @@ function renderFail() {
   document.getElementById("fback").onclick = () => { tab = "set"; screen = "set"; render(); };
   document.querySelectorAll("[data-h]").forEach(b => b.onclick = () => {
     const h = habits().find(x => x.id === +b.dataset.h), day = today();
-    if (h.kind === "quit") {                  // отказ нажат ❌ по ошибке: вернуть счётчик
+    if(h.kind==="quit"&&typeof quitTracker==="function"&&quitTracker(h)){ trackerUndoToday(h,day); }
+    else if(h.kind==="quit"&&h.quitResetId&&typeof quitConfirmStatus==="function"){ quitConfirmStatus(h,"yes",day); }
+    else if (h.kind === "quit") {                  // отказ нажат ❌ по ошибке: вернуть счётчик
       const q = T("quit_log").filter(r => r.habit_id === h.id && r.day === day).pop();
       if (q) { const d = new Date(); d.setDate(d.getDate() - q.streak); h.since = isoDay(d); S.db.quit_log = T("quit_log").filter(r => r !== q); }
       S.db.abstain_log = T("abstain_log").filter(a => !(a.habit_id === h.id && a.day === day));
@@ -614,7 +618,7 @@ function renderEdit() {
     h += `<div class="sec">${nm}</div>` + rows.map(x => `<div class="card edit" data-id="${x.id}">
       <input data-k="name" value="${esc(x.name)}">
       <input data-k="${k === "morning" ? "minutes" : k === "quit" ? "since" : "remind"}" style="width:92px" placeholder="${k === "morning" ? "МИН" : k === "quit" ? "ДНЕЙ" : "ЧЧ:ММ"}"
-        value="${k === "morning" ? (x.minutes || "") : k === "quit" ? quitDays(x) : esc(x.remind || "")}">
+        value="${k === "morning" ? (x.minutes || "") : k === "quit" ? quitDays(x) : esc(x.remind || "")}" ${k==="quit"&&x.quitResetId?"readonly title=\"Счётчик по отметкам; редактирование в статистике\"":""}>
       <div class="mini" style="grid-column:1/3">${k === "morning" ? '<button data-a="up">▲</button><button data-a="dn">▼</button>' : ""}<button data-a="rm">✕</button></div>
     </div>`).join("") + `<button class="btn" data-add="${k}">➕</button>`;
   });
@@ -623,7 +627,7 @@ function renderEdit() {
     const x = habits().find(r => r.id === +inp.closest(".card").dataset.id), k = inp.dataset.k;
     if (k === "name") x.name = inp.value.trim() || x.name;
     else if (k === "minutes") x.minutes = Math.max(0, parseInt(inp.value, 10) || 0);
-    else if (k === "since") { const d = new Date(); d.setDate(d.getDate() - (parseInt(inp.value, 10) || 0)); x.since = isoDay(d); }
+    else if (k === "since") { if(x.quitResetId)return; const d = new Date(); d.setDate(d.getDate() - (parseInt(inp.value, 10) || 0)); x.since = isoDay(d); }
     else x.remind = /^\d{1,2}:\d{2}$/.test(inp.value.trim()) ? inp.value.trim().replace(/^(\d):/, "0$1:") : null;
     save();
   });
