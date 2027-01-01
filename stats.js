@@ -28,7 +28,7 @@ function morningCompleteDays(n) {
   });
   return cnt;
 }
-const quitBest = h => Math.max(T("quit_log").filter(r => r.habit_id === h.id).reduce((m, r) => Math.max(m, r.streak || 0), 0), quitDays(h));
+const quitBest = h => { const n=typeof trackedQuitBest==="function"?trackedQuitBest(h):null; return n===null?Math.max(T("quit_log").filter(r => r.habit_id === h.id).reduce((m, r) => Math.max(m, r.streak || 0), 0), quitDays(h)):n; };
 
 function statsText() {
   const L = ["📊 СТАТИСТИКА", ""], idx = logIndex();
@@ -38,7 +38,7 @@ function statsText() {
   const hs = habits().filter(h => h.active !== 0 && ["daily", "evening"].includes(h.kind) && !SPECIAL.includes(h.name) && !h.on_date);
   if (hs.length) { L.push("Привычки (серия · ✅ 7 дн. · ❌ 7 дн. · % за 30 дн.):"); hs.forEach(h => { const s = habitStat(idx[h.id]); L.push(`• ${h.name}: 🔥${s.streak} · ${s.y7} · ${s.n7} · ${Math.round(s.y30 / 30 * 100)}%`); }); L.push(""); }
   const qs = habits().filter(h => h.active !== 0 && h.kind === "quit");
-  if (qs.length) { L.push("Отказался от (дней подряд, рекорд):"); qs.forEach(h => L.push(`• ${h.name}: ${quitDays(h)} (рекорд ${quitBest(h)})`)); L.push(""); }
+  if (qs.length) { L.push("Отказался от (дней подряд, рекорд):"); qs.forEach(h => L.push(`• ${h.name}: ${typeof quitStatText==="function"?quitStatText(h):quitDays(h)+" (рекорд "+quitBest(h)+")"}`)); L.push(""); }
   const tk = T("tasks").filter(t => t.day && t.day >= addDays(today(), -6) && t.day <= today());
   L.push(`Задачи за 7 дней: ${tk.filter(t => t.done).length}/${tk.length}`);
   const pl = lastN(7).flatMap(d => T("pomo_log").filter(l => l.day === d));
@@ -142,13 +142,14 @@ function renderStats() {
     '<div class="sec">📈 ЭФФЕКТИВНОСТЬ</div>'+line("Утренние ритуалы (записи)",recent.length)+line("Задачи",tk.filter(t=>t.done).length+"/"+tk.length)+
     fold("Привычки · неделя",renderHabitWeek())+
     fold("🚭 Никотин / 🔎 Найти своё",progressProgramsHtml())+
-    fold("Отказ от привычек",habits().filter(h=>h.active!==0&&h.kind==="quit").map(h=>line(h.name,quitDays(h)+" дн. · рекорд "+quitBest(h))).join(""))+
+    fold("Отказ от привычек",typeof quitStatsHtml==="function"?quitStatsHtml():habits().filter(h=>h.active!==0&&h.kind==="quit").map(h=>line(h.name,quitDays(h)+" дн. · рекорд "+quitBest(h))).join(""))+
     fold("История финансов",rows.map(r=>B(r.yy+" · "+r.n+" см. · "+(r.net==null?"—":fmtN(r.net)+"₽"),()=>{tab="work";screen="work";wv={v:"rmenu",yy:r.yy};render();})).join(""))+
     fold("Привычки за всё время",'<div class="pre">'+all.join("\n")+'</div>')+
     fold("Расходы по категориям",rows.map(r=>line(r.yy,spendByCat(r.yy)||"—")).join(""))+
     B("📊💪 ТРЕНИРОВКИ",()=>{screen="tstats";render();})+B("⬅",()=>{screen="set";tab="set";render();}));
   document.querySelectorAll("[data-a]").forEach(b => b.onclick = () => _acts[+b.dataset.a]());
   document.querySelectorAll("[data-period]").forEach(b=>b.onclick=()=>{statsPeriod=b.dataset.period;renderStats();});
+  document.querySelectorAll("[data-qtracker]").forEach(b=>{const fold=b.closest("details");if(fold)fold.setAttribute("data-quit-detail","");b.onclick=()=>{const h=habits().find(x=>x.id===+b.dataset.qtracker);if(h)openQuitTracker(h);};});
   document.getElementById("weekprev").onclick = () => { habitWeekOffset--; renderStats(); };
   document.getElementById("weeknext").onclick = () => { habitWeekOffset++; renderStats(); };
   document.querySelectorAll(".habit-cell").forEach(b => b.onclick = () => {
