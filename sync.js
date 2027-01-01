@@ -208,6 +208,9 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
     let programChanged=false;
     try { programChanged=await pullDaykProgram(); S.sync.programErr=null; }
     catch(e){ S.sync.programErr=String(e.message||e).slice(0,80); }
+    let quitChanged=false;
+    try { if(typeof applyQuitReset==="function")quitChanged=applyQuitReset(await ghGetJson("inbox/quit-reset.json")); S.sync.quitErr=null; }
+    catch(e){ S.sync.quitErr=String(e.message||e).slice(0,80); }
     try { await pullInbox(); daykNormalizePlan(); daykPlanTomorrow(); S.sync.inboxErr = null; }
     catch (e) { S.sync.inboxErr = String(e.message || e).slice(0,80); }
     try { await pushReviewOutbox(); S.sync.reviewErr = null; }
@@ -227,11 +230,11 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
     let financeChanged=false;
     try { financeChanged=applyCompanyDebtAdjustments(await ghGetJson("inbox/company-debt.json")); S.sync.financeErr=null; }
     catch(e){ S.sync.financeErr=String(e.message||e).slice(0,80); }
-    if (shopOnly && !financeChanged && !programChanged) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
+    if (shopOnly && !financeChanged && !programChanged && !quitChanged) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
     const payload = JSON.stringify({v: 2, exportedAt: new Date().toISOString(), runs: S.runs, tables: S.db});
     await ghPut("backup.json", payload, "backup " + today());
     S.sync.day = today(); S.sync.backupAt = Date.now(); S.sync.err = null; S.lastExport = Date.now();
-    save(); if (manual) toast("🔄 ГОТОВО"); if (programChanged || screen === "set" || tab === "work") render();
+    save(); if (manual) toast("🔄 ГОТОВО"); if (programChanged || quitChanged || screen === "set" || tab === "work") render();
   } catch (e) {
     S.sync.err = String(e && e.message || e).slice(0, 80); save();
     syncNext = Date.now() + 10 * 60000;
