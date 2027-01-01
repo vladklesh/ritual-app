@@ -141,11 +141,22 @@ function applyDaykProgram(data) {
     if (!b || !validId(b.id) || blockIds.has(b.id) || !validDate(b.day) || !goalSpheres.has(b.sphere) && b.sphere!=="j" ||
         !validText(b.title,80) || !validText(b.detail,1000) || !Number.isInteger(b.minutes) ||
         b.minutes < 5 || b.minutes > 120) throw new Error("PROGRAM BLOCK");
+    if (b.checklist!==undefined && (!Array.isArray(b.checklist)||b.checklist.length>20||b.checklist.some(x=>!validText(x,150)))) throw new Error("PROGRAM CHECKLIST");
+    if (b.reason!==undefined && !validText(b.reason,200)) throw new Error("PROGRAM REASON");
+    if (b.goalId!==undefined && (!validId(b.goalId)||!goalIds.has(b.goalId))) throw new Error("PROGRAM GOAL LINK");
+    if (b.review!==undefined && typeof b.review!=="boolean") throw new Error("PROGRAM REVIEW");
+    if (b.withdraw!==undefined && typeof b.withdraw!=="boolean") throw new Error("PROGRAM WITHDRAW");
+    if (b.revision!==undefined) {
+      const p=b.previous;
+      if(!Number.isInteger(b.revision)||b.revision<1||b.revision>1000||!p||!validDate(p.day)||
+         !validText(p.title,80)||!validText(p.detail,1000)||!Number.isInteger(p.from)||!Number.isInteger(p.to)||
+         p.from<0||p.to<=p.from||p.to>2880)throw new Error("PROGRAM REVISION");
+    } else if(b.withdraw)throw new Error("PROGRAM WITHDRAW REVISION");
     blockIds.add(b.id);
   }
   const imports = T("program_imports"), seen = new Set(imports.map(r=>r.key));
   let changed = false;
-  const record = key => { imports.push({key, day:today()}); seen.add(key); changed=true; };
+  const record = (key,status) => { imports.push({key, day:today(), ...(status?{status}: {})}); seen.add(key); changed=true; };
   for (const g of data.goals) {
     const key = data.id+":goal:"+g.id;
     if (seen.has(key)) continue;
@@ -156,9 +167,37 @@ function applyDaykProgram(data) {
     }
     record(key);
   }
+  const extra = b => ({
+    ...(Array.isArray(b.checklist)?{checklist:b.checklist.map(text=>({text:text.trim(),done:false}))}:{}),
+    ...(b.reason?{reason:b.reason.trim()}:{}),
+    ...(b.goalId?{goalId:T("goals").find(g=>g.programSrc===data.id+":goal:"+b.goalId)?.id??null}:{}),
+    ...(b.review!==undefined?{reviewMode:b.review}:{})
+  });
   for (const b of data.blocks) {
     const key = data.id+":block:"+b.id;
-    if (seen.has(key)) continue;
+    const rev = b.revision ? key+":rev:"+b.revision : null;
+    if (seen.has(key)) {
+      if(!rev || seen.has(rev)) continue;
+      const matches=T("plan").filter(e=>e.programSrc===key), p=b.previous;
+      const e=matches.length===1?matches[0]:null;
+      // Preserve deleted/moved/edited, marked and past rows. A withdrawal archives rather than deletes.
+      const untouched=e && e.day>=today() && e.day===p.day && e.title===p.title && e.detail===p.detail &&
+        e.from===p.from && e.to===p.to && e.progress==null && !e.actual && !e.hiddenDuplicate &&
+        !e.programWithdrawn && !e.bundleItems && !e.reviewMode && !e.actionReview &&
+        (!Array.isArray(e.checklist)||!e.checklist.some(x=>x.done)) &&
+        !T("tasks").some(t=>t.programSrc===key);
+      if(!untouched){record(rev,"preserved");continue;}
+      if(b.withdraw){e.hiddenDuplicate=true;e.programWithdrawn=true;record(rev,"withdrawn");continue;}
+      // These revisions refine the same date; never silently move a user's appointment.
+      if(b.day!==e.day||e.from+b.minutes>1440||
+         (b.minutes>e.to-e.from && planOf(e.day).some(o=>o.id!==e.id&&e.from<o.to&&e.from+b.minutes>o.from))){
+        record(rev,"preserved");continue;
+      }
+      const cat=CATS.find(c=>c.k===planSphereKey(b.sphere))||CATS[1];
+      Object.assign(e,{title:b.title,detail:b.detail,to:e.from+b.minutes,sph:cat.k,color:cat.c,nopomo:cat.k!=="j"},extra(b));
+      record(rev,"revised");continue;
+    }
+    if(b.withdraw){record(key);if(rev)record(rev,"withdrawn");continue;}
     if (!T("plan").some(x=>x.programSrc===key) && !T("tasks").some(x=>x.programSrc===key)) {
       const cat=CATS.find(c=>c.k===planSphereKey(b.sphere))||CATS[1], occupied=planOf(b.day);
       const earliest=b.day===today()?Math.max(540, Math.ceil(nowMin()/5)*5):540;
@@ -168,13 +207,13 @@ function applyDaykProgram(data) {
       const from=candidates.find(m=>!occupied.some(e=>Number.isFinite(e.from)&&Number.isFinite(e.to)&&m<e.to&&m+b.minutes>e.from));
       if(from===undefined){
         // No room on the requested date: keep the complete item in Tasks rather than overlap or move existing events.
-        T("tasks").push({id:nextId("tasks"),user_id:0,day:b.day,text:b.title+"\n"+b.detail,detail:b.detail,done:0,project_id:-1,programSrc:key});
+        T("tasks").push({id:nextId("tasks"),user_id:0,day:b.day,text:b.title+"\n"+b.detail,detail:b.detail,done:0,project_id:-1,programSrc:key,...extra(b)});
       } else {
         T("plan").push({id:nextId("plan"),day:b.day,from,to:from+b.minutes,title:b.title,detail:b.detail,
-          color:cat.c,sph:cat.k,nopomo:cat.k!=="j",progress:null,programSrc:key});
+          color:cat.c,sph:cat.k,nopomo:cat.k!=="j",progress:null,programSrc:key,...extra(b)});
       }
     }
-    record(key);
+    record(key); if(rev)record(rev,"imported");
   }
   if(changed)save();
   return changed;
@@ -208,6 +247,9 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
     let programChanged=false;
     try { programChanged=await pullDaykProgram(); S.sync.programErr=null; }
     catch(e){ S.sync.programErr=String(e.message||e).slice(0,80); }
+    let quitChanged=false;
+    try { if(typeof applyQuitReset==="function")quitChanged=applyQuitReset(await ghGetJson("inbox/quit-reset.json")); S.sync.quitErr=null; }
+    catch(e){ S.sync.quitErr=String(e.message||e).slice(0,80); }
     try { await pullInbox(); daykNormalizePlan(); daykPlanTomorrow(); S.sync.inboxErr = null; }
     catch (e) { S.sync.inboxErr = String(e.message || e).slice(0,80); }
     try { await pushReviewOutbox(); S.sync.reviewErr = null; }
@@ -227,11 +269,11 @@ async function syncNow(manual, shopOnly) {         // shop bot — при каж
     let financeChanged=false;
     try { financeChanged=applyCompanyDebtAdjustments(await ghGetJson("inbox/company-debt.json")); S.sync.financeErr=null; }
     catch(e){ S.sync.financeErr=String(e.message||e).slice(0,80); }
-    if (shopOnly && !financeChanged && !programChanged) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
+    if (shopOnly && !financeChanged && !programChanged && !quitChanged) { S.sync.err = null; save(); if (tab === "work" || tab === "plan" || screen === "set") render(); return; }
     const payload = JSON.stringify({v: 2, exportedAt: new Date().toISOString(), runs: S.runs, tables: S.db});
     await ghPut("backup.json", payload, "backup " + today());
     S.sync.day = today(); S.sync.backupAt = Date.now(); S.sync.err = null; S.lastExport = Date.now();
-    save(); if (manual) toast("🔄 ГОТОВО"); if (programChanged || screen === "set" || tab === "work") render();
+    save(); if (manual) toast("🔄 ГОТОВО"); if (programChanged || quitChanged || screen === "set" || tab === "work") render();
   } catch (e) {
     S.sync.err = String(e && e.message || e).slice(0, 80); save();
     syncNext = Date.now() + 10 * 60000;
@@ -247,7 +289,9 @@ async function pushReviewOutbox() {
   const days = T("plan").filter(e => e && !e.hiddenDuplicate && e.day && e.day >= cutoffDay)
     .map(e => ({id:e.id, day:e.day, title:String(e.title || "").slice(0,100),
       from:e.from, to:e.to, progress:e.progress == null ? null : e.progress,
-      actual:!!e.actual, source:e.inboxSrc || null, sphere:e.sph || null, bundle:e.bundleItems || null}));
+      actual:!!e.actual, source:e.inboxSrc || null, sphere:e.sph || null, bundle:e.bundleItems || null,
+      programSrc:e.programSrc||null, reason:e.reason||null, goalId:e.goalId??null,
+      checklist:e.checklist||null, reviewMode:!!e.reviewMode, actionReview:e.actionReview||null}));
   const sleepEntry = e => /^(?:📝\s*)?(?:сон|спал|sleep)(?:\s|$|[💤:.,!?])/i.test(String(e.title||""));
   const workEntry = e => /^(?:mcg|работа|смена|work)\b/i.test(String(e.title||""));
   const sleep = days.filter(sleepEntry)
