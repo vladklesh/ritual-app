@@ -129,9 +129,11 @@ function applyDaykProgram(data) {
   const goalSpheres = new Set(["h","l","w","p","r","f","m","c","e","a"]);
   const horizons = new Set(["5 лет","Год","3 месяца","1 месяц","Неделя"]);
   const groups = new Set(["top6","top100"]);
-  if (data.version !== 1 || !validId(data.id) || !Array.isArray(data.goals) || !Array.isArray(data.blocks) ||
+  if (![1,2].includes(data.version) || !validId(data.id) || !Array.isArray(data.goals) || !Array.isArray(data.blocks) ||
       data.goals.length > 50 || data.blocks.length > 100) throw new Error("PROGRAM FORMAT");
   const goalIds = new Set(), blockIds = new Set();
+  const revisionFields=["checklist","reason","goalId","reviewMode","sph","color","nopomo","reminder"];
+  const sameValue=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
   for (const g of data.goals) {
     if (!g || !validId(g.id) || goalIds.has(g.id) || !goalSpheres.has(g.sphere) || !groups.has(g.grp) ||
         !horizons.has(g.horizon) || !validText(g.text,300) || !validText(g.detail,3000)) throw new Error("PROGRAM GOAL");
@@ -151,6 +153,7 @@ function applyDaykProgram(data) {
       if(!Number.isInteger(b.revision)||b.revision<1||b.revision>1000||!p||!validDate(p.day)||
          !validText(p.title,80)||!validText(p.detail,1000)||!Number.isInteger(p.from)||!Number.isInteger(p.to)||
          p.from<0||p.to<=p.from||p.to>2880)throw new Error("PROGRAM REVISION");
+      if(data.version===2&&b.revision>=2&&(!p.meta||revisionFields.some(k=>!Object.prototype.hasOwnProperty.call(p.meta,k))))throw new Error("PROGRAM REVISION META");
     } else if(b.withdraw)throw new Error("PROGRAM WITHDRAW REVISION");
     blockIds.add(b.id);
   }
@@ -183,7 +186,8 @@ function applyDaykProgram(data) {
       // Preserve deleted/moved/edited, marked and past rows. A withdrawal archives rather than deletes.
       const untouched=e && e.day>=today() && e.day===p.day && e.title===p.title && e.detail===p.detail &&
         e.from===p.from && e.to===p.to && e.progress==null && !e.actual && !e.hiddenDuplicate &&
-        !e.programWithdrawn && !e.bundleItems && !e.reviewMode && !e.actionReview &&
+        !e.programWithdrawn && !e.bundleItems && !e.actionReview &&
+        (p.meta?revisionFields.every(k=>sameValue(e[k],p.meta[k])):!e.reviewMode && !e.reason && e.goalId==null && !e.checklist) &&
         (!Array.isArray(e.checklist)||!e.checklist.some(x=>x.done)) &&
         !T("tasks").some(t=>t.programSrc===key);
       if(!untouched){record(rev,"preserved");continue;}
