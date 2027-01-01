@@ -1,12 +1,12 @@
 "use strict";
-function halfHourSelects(root, ids){
+function halfHourSelects(root, ids, step=30){
   ids.forEach(id=>{
     const old=root.querySelector("#"+id); if(!old)return;
     const value=old.value, select=document.createElement("select");
     select.id=id; select.className=old.className; select.style.cssText=old.style.cssText;
     select.style.width="100%";select.style.minWidth="0";select.style.fontSize="16px";select.style.padding="10px";select.style.background="#292929";select.style.color="white";
     select.setAttribute("aria-label",old.getAttribute("aria-label")||"Время");
-    const values=Array.from({length:48},(_,i)=>m2hm(i*30));
+    const values=Array.from({length:1440/step},(_,i)=>m2hm(i*step));
     if(value&&!values.includes(value))values.push(value);
     values.sort().forEach(v=>{const opt=document.createElement("option");opt.value=v;opt.textContent=v;select.appendChild(opt);});
     select.value=value||"00:00";old.replaceWith(select);
@@ -23,6 +23,15 @@ function halfHourSelects(root, ids){
       start.addEventListener("change",reorder);reorder();
     }
   }
+}
+function planChecklist(source, reset=false){
+  if(!Array.isArray(source))return [];
+  return source.slice(0,20).map(it=>({text:String(typeof it==="string"?it:it?.text||"").trim().slice(0,150),done:!reset&&!!it?.done})).filter(it=>it.text);
+}
+function planChecklistProgress(items){
+  if(!items.length)return null;
+  const n=items.filter(it=>it.done).length;
+  return n===0?null:n===items.length?100:Math.max(25,Math.min(75,Math.round(n/items.length*4)*25));
 }
 function intervalLabel(n){return [Math.floor(n/60)?Math.floor(n/60)+" ч":"",n%60?n%60+" мин":""].filter(Boolean).join(" ")||"0 мин";}
 "use strict";
@@ -284,7 +293,9 @@ function planRepFill() {
     const stop = r.until && r.until < end ? r.until : end;
     for (; d <= stop; d = addDays(d, 1)) {
       if (!repHits(r, d)) continue;
-      T("plan").push({id: nextId("plan"), day: d, from: r.from, to: r.to, title: r.title, detail: r.detail || "", color: r.color, sph: r.sph, nopomo: r.nopomo, mb: r.mb, rep: r.id}); ch = true;
+      T("plan").push({id: nextId("plan"), day: d, from: r.from, to: r.to, title: r.title, detail: r.detail || "", color: r.color, sph: r.sph, nopomo: r.nopomo, mb: r.mb, rep: r.id,
+      ...(r.checklist?.length?{checklist:planChecklist(r.checklist,true)}:{}), ...(r.reason?{reason:r.reason}:{}), ...(r.goalId!=null?{goalId:r.goalId}:{}),
+      ...(r.reviewMode?{reviewMode:true}:{}), ...(typeof r.reminder==="boolean"?{reminder:r.reminder}:{})}); ch = true;
     }
     if (r.upto !== stop) { r.upto = stop; ch = true; }
   });
@@ -292,8 +303,12 @@ function planRepFill() {
 }
 function repNew(e, rule) {
   const id = nextId("plan_rep");
-  T("plan_rep").push({id, rule, wday: dObj(e.day).getDay(), start: e.day, until: null, upto: null, from: e.from, to: e.to, title: e.title, detail: e.detail || "", color: e.color, sph: e.sph, nopomo: e.nopomo, mb: !!e.mb});
-  S.db.plan = T("plan").filter(x => x !== e);           // первое дело создаст правило
+  T("plan_rep").push({id, rule, wday: dObj(e.day).getDay(), start: e.day, until: null, upto: e.day, from: e.from, to: e.to, title: e.title, detail: e.detail || "", color: e.color, sph: e.sph, nopomo: e.nopomo, mb: !!e.mb,
+    ...(e.checklist?.length?{checklist:planChecklist(e.checklist,true)}:{}), ...(e.reason?{reason:e.reason}:{}), ...(e.goalId!=null?{goalId:e.goalId}:{}),
+    ...(e.reviewMode?{reviewMode:true}:{}), ...(typeof e.reminder==="boolean"?{reminder:e.reminder}:{})});
+  // Keep the current occurrence and its actual report/checks. Future copies start unchecked.
+  if(!T("plan").includes(e)){e.id=nextId("plan");T("plan").push(e);}
+  e.rep=id;
   planRepFill();
 }
 function repEnd(rid, day) {                             // серия заканчивается перед day, будущие дела удаляются
@@ -336,35 +351,84 @@ function openShiftEv(e0, day, at) {             // смена (и дорога):
   };
 }
 function openEv(id, day, from) {
-  const e = id ? T("plan").find(x => x.id === id) : {day, from, to: Math.min(1440, from + 60), title: "", color: PCOL[0], nopomo: false};
+  const e = id ? T("plan").find(x => x.id === id) : {day, from, to: Math.min(1440, from + 15), title: "", color: PCOL[0], nopomo: false};
   if (!e) return;
   if (e.work) return openShiftEv(e, day, from);
   const r0 = e.rep ? T("plan_rep").find(x => x.id === e.rep) : null;
   const w = document.createElement("div"); w.className = "sheet"; w.id = "evs";
-  w.innerHTML = `<div style="padding:14px"><style>#evs input:not([type=checkbox]),#evs textarea{font-size:16px;padding:8px;min-height:0}#evs .acts button{font-size:23px;padding:10px;min-height:44px}#evs .ev-label{font-size:11px;margin:4px 0}#evs #evprogress{padding:4px 0!important;margin:0;gap:4px}#evs>div{padding:12px 14px!important;max-height:88dvh;overflow:auto}#evs input:not([type=checkbox]),#evs textarea,#evs select{box-sizing:border-box;width:100%;font-size:16px!important;padding:8px 10px!important;min-height:38px!important;margin:0!important}#evs textarea{height:58px;resize:vertical}#evs .r2{gap:6px;margin:6px 0!important}#evs #evprogress button{padding:4px 1px!important;min-height:44px}#evs #evprogress svg{width:24px;height:24px}#evs .ev-spheres{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:4px 0}#evs .ev-spheres button{padding:4px!important;min-height:38px!important;height:38px!important;font-size:21px!important}#evs #ecn{font-size:11px;margin:2px 0 4px;min-height:12px}#evs .acts{gap:8px;margin-top:8px!important}#evs .acts button{height:48px!important;min-height:48px!important;padding:6px!important;font-size:24px!important}#evs details{margin:4px 0!important}#evs .ev-label{display:block;margin:5px 0 3px!important}#evs #evprogress button{height:36px!important;min-height:36px!important;display:flex;align-items:center;justify-content:center;font-size:23px}#evs #evprogress svg{width:23px;height:23px}#evs .r2 input[type=time]{height:36px!important;min-height:36px!important;padding:3px 6px!important;font-size:16px!important}#evs #evprogress{padding:3px 0!important}#evs .r2{margin:3px 0!important}#evs #edesc{margin-top:5px!important}#evs #ecn:empty{display:none}</style>
+  const goalRows=T("goals").filter(g=>g.text&&(!g.done_on||String(g.id)===String(e.goalId))).sort((a,b)=>Number(planSphereKey(b.sphere)===planSphereKey(e.sph))-Number(planSphereKey(a.sphere)===planSphereKey(e.sph))||(a.pos||0)-(b.pos||0));
+  const review = e.actionReview || {}, scalp = /^scalp futures$/i.test(String(e.title||"").trim());
+  const bundled=Array.isArray(e.bundleItems)&&e.bundleItems.length>0;
+  let checklist=planChecklist(e.checklist);
+  w.innerHTML = `<div style="padding:14px"><style>#evs input:not([type=checkbox]),#evs textarea{font-size:16px;padding:8px;min-height:0}#evs .acts button{font-size:23px;padding:10px;min-height:44px}#evs .ev-label{font-size:11px;margin:4px 0}#evs #evprogress{padding:4px 0!important;margin:0;gap:4px}#evs>div{padding:12px 14px!important;max-height:88dvh;overflow:auto}#evs input:not([type=checkbox]),#evs textarea,#evs select{box-sizing:border-box;width:100%;font-size:16px!important;padding:8px 10px!important;min-height:38px!important;margin:0!important}#evs textarea{height:58px;resize:vertical}#evs .r2{gap:6px;margin:6px 0!important}#evs #evprogress button{padding:4px 1px!important;min-height:44px}#evs #evprogress svg{width:24px;height:24px}#evs .ev-spheres{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;margin:4px 0}#evs .ev-spheres button{padding:4px!important;min-height:38px!important;height:38px!important;font-size:21px!important}#evs #ecn{font-size:11px;margin:2px 0 4px;min-height:12px}#evs .acts{gap:8px;margin-top:8px!important}#evs .acts button{height:48px!important;min-height:48px!important;padding:6px!important;font-size:24px!important}#evs details{margin:4px 0!important}#evs .ev-label{display:block;margin:5px 0 3px!important}#evs #evprogress button{height:36px!important;min-height:36px!important;display:flex;align-items:center;justify-content:center;font-size:23px}#evs #evprogress svg{width:23px;height:23px}#evs .r2 input[type=time]{height:36px!important;min-height:36px!important;padding:3px 6px!important;font-size:16px!important}#evs #evprogress{padding:3px 0!important}#evs .r2{margin:3px 0!important}#evs #edesc{margin-top:5px!important}#evs #ecn:empty{display:none}
+#evs>div{box-sizing:border-box;max-height:92dvh!important;padding-bottom:calc(10px + env(safe-area-inset-bottom))!important}
+#evs .ev-title-row{display:flex;align-items:flex-start;gap:8px;position:relative;margin:0 0 7px}
+#evs #et{min-width:0;flex:1;background:#292929;color:white;border:0;border-radius:9px;line-height:1.35;min-height:66px!important;height:66px;resize:vertical}
+#evs #evstatus{width:46px;height:44px;min-width:46px;display:grid;place-items:center;background:#292929;border-radius:10px;font-size:23px}
+#evs #evprogress{position:absolute;right:0;top:48px;display:flex;gap:5px;max-width:100%;padding:6px!important;border-radius:12px;background:#1a1a1a;border:1px solid #444;box-shadow:0 6px 22px #000b;z-index:5}
+#evs #evprogress[hidden]{display:none}
+#evs #evprogress button{width:38px;height:42px!important;min-width:29px;min-height:42px!important;display:grid;place-items:center;background:#292929;border-radius:9px;color:white;font-size:20px;padding:3px}
+#evs #evprogress svg,#evs #evstatus svg{width:23px;height:23px}
+#evs .ev-action-label{display:block;color:#a6a6a6;font-size:12px;margin:9px 0 5px}
+#evs #edesc{height:clamp(96px,16vh,160px);resize:vertical;line-height:1.4;margin-top:3px!important}
+#evs .ev-check-row{display:grid;grid-template-columns:30px minmax(0,1fr) 32px;align-items:center;gap:5px;margin:3px 0}
+#evs .ev-check-row input[type=checkbox]{width:21px;height:21px;margin:5px;accent-color:#22c55e}
+#evs .ev-check-row .ev-check-text{background:#292929;border-radius:8px;line-height:1.4;min-height:40px!important}
+#evs .ev-check-row:has(input:checked) .ev-check-text{color:#999;text-decoration:line-through}
+#evs .ev-check-row button,#evs #eaddcheck{background:#292929;border-radius:8px;min-height:38px;padding:5px 8px;font-size:16px;color:#ddd}
+#evs #eaddcheck{width:100%;margin:4px 0;color:#a7e8ba;font-size:14px}
+#evs .ev-goal-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+#evs #evreason,#evs #evgoal{background:#252525;border-radius:9px}
+#evs #evreview{border-radius:11px;background:#181818;padding:8px;margin:7px 0!important}
+#evs #evreview summary{color:#ddd;font-size:14px}
+#evs .ev-review-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}
+#evs .ev-review-grid label{font-size:11px;color:#aaa}
+#evs .ev-review-grid select{margin-top:4px!important;padding:6px!important}
+#evs #evreviewnote{height:62px;background:#292929;border-radius:9px;color:white;resize:vertical;border:0}
+#evs .acts #eok{flex:2;background:#17603b;font-size:16px!important;font-weight:600}
+</style>
     ${isMb(e) && e.day === today() && !S.runs.some(r => r.day === today()) ? '<button class="btn go" id="emst">▶ НАЧАТЬ</button>' : ""}
     <div id="ework" style="display:none"><label class="ev-label">КОМПАНИЯ</label><select id="ewpid"><option value="">ВЫБРАТЬ</option>${places().map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("")}<option value="new">➕ НОВАЯ КОМПАНИЯ</option></select><input id="ewnew" placeholder="Название компании" style="display:none"></div>
-    <input id="et" placeholder="НАЗВАНИЕ" value="${esc(e.title)}">
-    ${e.actual ? "" : `<div style="display:flex;justify-content:space-between;gap:4px;padding:10px 0" id="evprogress">
-      ${[0,25,50,75,100].map(p => '<button type="button" data-progress="'+p+'" aria-label="'+(p===0?'Не выполнено':p+' процентов')+'" style="flex:1;min-width:0;background:#252525;border-radius:10px;padding:7px 1px;color:white">'+ (p===0?'❌':p===100?'✅':progressRing(p))+'</button>').join("")}
-    </div>`}
-    ${e.actual ? "" : '<div id="evhelp" style="display:none;padding:12px;border:1px solid #444;border-radius:12px;margin:8px 0"><div style="font-weight:600">Не получилось? Начни с малого</div><div style="margin:8px 0;font-size:13px">Цель: капитал 15–20 млн ₽ · свобода выбора, квартира, Audi A6</div><div id="evgoalphoto"></div><button type="button" id="evphoto" style="font-size:12px">🖼 Фото цели</button><div style="font-size:12px;color:#aaa;margin:8px 0">Правило 2 минут: начни с самого простого действия. План — не факт выполнения.</div><div class="r2"><button type="button" id="evtwo">▶ 2 минуты</button><button type="button" id="evlater">↪ Завтра</button></div><div style="font-size:12px;color:#aaa;margin-top:8px">Вложения полезны, если дают навык, инструмент или возможность. Больше расходов ≠ больше дохода.</div></div>'}
-    <div class="r2" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,0.8fr);align-items:center"><input type="time" id="ef" value="${m2hm(e.from)}" aria-label="С"><input type="time" id="eto" value="${m2hm(e.to % 1440)}" aria-label="До"><select id="evduration" aria-label="Длительность" style="min-width:0"><option value="">Время</option><option value="30">30 мин</option><option value="60">1 ч</option><option value="custom">+</option></select></div>\n    ${e.bundleItems && e.bundleItems.length ? `<div id="evbundle">${e.bundleItems.map((it,i)=>`<label style="display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:8px;padding:7px 0"><input style="width:20px;height:20px;margin:3px 0;padding:0" type="checkbox" data-bi="${i}" ${it.done?"checked":""}><span style="font-size:15px;line-height:1.3">${esc(it.text)} <small style="color:#aaa">${it.minutes?it.minutes+" мин":""}</small>${it.result?`<span style="display:block;color:#aaa;font-size:13px">Результат: ${esc(it.result)}</span>`:""}</span></label>`).join("")}</div>` : ""}\n    
-    <textarea id="edesc" rows="2" placeholder="Детали, ожидаемый результат">${esc(e.detail || "")}</textarea>
+    <div class="ev-title-row"><textarea id="et" rows="2" placeholder="Что именно сделать?">${esc(e.title || "")}</textarea>
+    ${e.actual ? "" : `<button type="button" id="evstatus" aria-label="Статус выполнения" aria-haspopup="true" aria-expanded="false">○</button>
+    <div id="evprogress" role="group" aria-label="Статус выполнения" hidden>
+      ${[null,0,25,50,75,100].map(p => '<button type="button" data-progress="'+(p===null?'unset':p)+'" aria-label="'+(p===null?'Без отметки':p===0?'Не выполнено':p+' процентов')+'">'+ (p===null?'○':p===0?'❌':p===100?'✅':progressRing(p))+'</button>').join("")}
+    </div>`}</div>
+    ${e.actual ? "" : '<div id="evhelp" style="display:none;padding:7px;border-radius:8px;background:#202020;margin:5px 0"><div style="font-size:13px;color:#bbb">Не получилось? Отметь причину в итоге или перенеси на завтра.</div><button type="button" id="evlater" style="font-size:13px;padding:6px">↪ Завтра</button></div>'}
+    <div class="r2" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,0.8fr);align-items:center"><input type="time" id="ef" value="${m2hm(e.from)}" aria-label="С"><input type="time" id="eto" value="${m2hm(e.to % 1440)}" aria-label="До"><select id="evduration" aria-label="Длительность" style="min-width:0"><option value="">Время</option>${[5,10,15,20,25,30,45,50,60,90,120].map(n=>`<option value="${n}">${intervalLabel(n)}</option>`).join("")}<option value="custom">Свой срок</option></select></div>\n    ${!scalp&&!e.actual&&!bundled?`<div id="evcheckwrap"><span class="ev-action-label">ЧЕК-ЛИСТ</span><div id="evchecklist"></div><button type="button" id="eaddcheck">＋ Добавить пункт</button></div>`:""}
+    ${e.bundleItems && e.bundleItems.length ? `<div id="evbundle">${e.bundleItems.map((it,i)=>`<label style="display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:8px;padding:7px 0"><input style="width:20px;height:20px;margin:3px 0;padding:0" type="checkbox" data-bi="${i}" ${it.done?"checked":""}><span style="font-size:15px;line-height:1.3">${esc(it.text)} <small style="color:#aaa">${it.minutes?it.minutes+" мин":""}</small>${it.result?`<span style="display:block;color:#aaa;font-size:13px">Результат: ${esc(it.result)}</span>`:""}</span></label>`).join("")}</div>` : ""}\n    
+    <label class="ev-action-label" for="edesc">ОПИСАНИЕ</label><textarea id="edesc" rows="4" placeholder="Только важные детали действия">${esc(e.detail || "")}</textarea>
+    ${!scalp&&!e.actual?`<div class="ev-goal-grid"><label class="ev-action-label" for="evreason">❣️ ЗАЧЕМ</label><input id="evreason" maxlength="200" value="${esc(e.reason||"")}" placeholder="Какой результат это принесёт?"><select id="evgoal" aria-label="Связать с целью"><option value="">Без привязки к цели</option>${goalRows.map(g=>`<option value="${esc(String(g.id))}" ${String(g.id)===String(e.goalId)?"selected":""}>${esc(g.text)}</option>`).join("")}</select></div>
+    <details id="evreview" ${e.reviewMode||e.actionReview||e.progress===0?"open":""}><summary>📝 Итог действия</summary>
+      <div class="ev-review-grid"><label>Энергия<select id="evenergy"><option value="">—</option><option value="-">−</option><option value="0">0</option><option value="+">+</option></select></label>
+      <label>Интерес<select id="evinterest"><option value="">—</option>${[0,1,2,3].map(n=>`<option value="${n}">${n}</option>`).join("")}</select></label>
+      <label>Повторил бы<select id="evrepeat"><option value="">—</option><option value="yes">Да</option><option value="no">Нет</option></select></label></div>
+      <textarea id="evreviewnote" maxlength="500" placeholder="Результат / почему не получилось (необязательно)">${esc(review.note||"")}</textarea>
+    </details>`:""}
     <div class="ev-spheres" id="ecol">${CATS.map(c => `<button data-c="${c.c}" data-k="${c.k}" title="${c.nm}" aria-label="${c.nm}" style="--sphere-color:${c.c}">${c.ic}</button>`).join("")}</div>
     <div class="dim" id="ecn"></div>
     <details id="evmore"><summary style="padding:6px 0;color:#aaa;font-size:14px">⚙️ ДОПОЛНИТЕЛЬНО</summary><input type="date" id="ed" value="${e.day}" style="margin-top:8px">
 
-    <div class="ev-durations">${[50, 60, 120, 480].map(n => `<button data-q="${n}">${n < 60 ? n + "М" : n / 60 + "Ч"}</button>`).join("")}</div>
+    <div class="ev-durations">${[15, 30, 50, 60, 120, 480].map(n => `<button data-q="${n}">${n < 60 ? n + "М" : n / 60 + "Ч"}</button>`).join("")}</div>
     <div class="chips" id="erep">${REPS.map(x => `<button data-r="${x[0]}">${x[1]}</button>`).join("")}</div>
     <div class="ev-flags"><button id="enp" aria-label="Помодоро" title="Помодоро">🍅</button><span id="enpl" class="dim"></span></div>
-    </details><div class="acts">${id ? '<button id="edel">🗑</button>' : ""}${id && !e.actual && e.progress !== 100 ? '<button id="emove" type="button" title="Перенести на завтра">⏩</button>' : ""}<button id="ecl">✕</button><button id="eok">✅</button></div></div>`;
+    ${e.actual?"":`<label class="ev-label" for="evreminder">🔔 НАПОМИНАНИЕ</label><select id="evreminder"><option value="auto" ${typeof e.reminder!=="boolean"?"selected":""}>Авто</option><option value="on" ${e.reminder===true?"selected":""}>Всегда</option><option value="off" ${e.reminder===false?"selected":""}>Выключено</option></select>`}
+    </details><div class="acts">${id ? '<button id="edel">🗑</button>' : ""}${id && !e.actual && e.progress !== 100 ? '<button id="emove" type="button" title="Перенести на завтра">⏩</button>' : ""}<button id="ecl" title="Закрыть без сохранения" aria-label="Закрыть без сохранения">✕</button><button id="eok" title="Сохранить">Сохранить</button></div></div>`;
   document.body.appendChild(w);
   const g = i => w.querySelector("#" + i);
-  let progress = e.progress, mb = isMb(e), color = e.color, sph = planSphereKey(e.sph || (CATS.find(c => c.c === e.color) || {}).k || "") || null, np = !!e.nopomo, rule = r0 ? r0.rule : "";
+  let progress = e.progress ?? null, mb = isMb(e), color = e.color, sph = planSphereKey(e.sph || (CATS.find(c => c.c === e.color) || {}).k || "") || null, np = !!e.nopomo, rule = r0 ? r0.rule : "";
   const paint = () => {
     g("ework").style.display=sph==="j"&&!e.actual&&!id?"block":"none";
-    w.querySelectorAll("[data-progress]").forEach(b => { b.style.outline = +b.dataset.progress === progress ? "2px solid #22c55e" : "none"; });
+    const status=g("evstatus");
+    if(status){
+      status.innerHTML=progress==null?"○":progress===0?"❌":progress===100?"✅":progressRing(progress);
+      status.setAttribute("aria-label","Статус: "+(progress==null?"без отметки":progress===0?"не выполнено":progress+"%"));
+    }
+    w.querySelectorAll("[data-progress]").forEach(b => {
+      const current=b.dataset.progress==="unset"?null:+b.dataset.progress;
+      b.style.outline = current === progress ? "2px solid #22c55e" : "none";
+      b.setAttribute("aria-pressed",current===progress?"true":"false");
+    });
     g("enp").textContent = np ? "🚫" : "🍅";
     g("enpl").textContent = np ? "БЕЗ ПОМИДОРО" : "ПОМИДОРО ВКЛЮЧЕНО";
     w.querySelectorAll("[data-k]").forEach(b => b.classList.toggle("on", b.dataset.k === sph));
@@ -373,12 +437,34 @@ function openEv(id, day, from) {
   };
   g("ewpid").onchange=()=>{g("ewnew").style.display=g("ewpid").value==="new"?"block":"none";};
   paint();
-  if (/^scalp futures$/i.test(e.title.trim())) {
+  if(g("evenergy")){
+    g("evenergy").value=["-","0","+"].includes(review.energy)?review.energy:"";
+    g("evinterest").value=Number.isInteger(review.interest)&&review.interest>=0&&review.interest<=3?String(review.interest):"";
+    g("evrepeat").value=["yes","no"].includes(review.repeat)?review.repeat:"";
+  }
+  const drawChecklist=()=>{
+    if(!g("evchecklist"))return;
+    g("evchecklist").innerHTML=checklist.map((it,i)=>`<div class="ev-check-row"><input type="checkbox" aria-label="Выполнено: ${esc(it.text||"пункт")}" data-check="${i}" ${it.done?"checked":""}><input type="text" class="ev-check-text" maxlength="150" aria-label="Пункт ${i+1}" placeholder="Что сделать?" value="${esc(it.text)}" data-checktext="${i}"><button type="button" data-checkremove="${i}" aria-label="Удалить пункт ${i+1}">×</button></div>`).join("");
+    w.querySelectorAll("[data-check]").forEach(b=>b.onchange=()=>{
+      checklist[+b.dataset.check].done=b.checked;
+      progress=planChecklistProgress(checklist.filter(it=>it.text.trim()));paint();
+    });
+    w.querySelectorAll("[data-checktext]").forEach(b=>b.oninput=()=>{checklist[+b.dataset.checktext].text=b.value;});
+    w.querySelectorAll("[data-checkremove]").forEach(b=>b.onclick=()=>{
+      checklist.splice(+b.dataset.checkremove,1);drawChecklist();
+      progress=planChecklistProgress(checklist.filter(it=>it.text.trim()));paint();
+    });
+    g("eaddcheck").disabled=checklist.length>=20;
+  };
+  if(g("eaddcheck"))g("eaddcheck").onclick=()=>{if(checklist.length>=20)return;checklist.push({text:"",done:false});drawChecklist();g("evchecklist").lastElementChild.querySelector("[data-checktext]").focus();};
+  drawChecklist();
+  if (scalp) {
     const journal = S.scalpJournal || (S.scalpJournal = {balances:{},goals:[]});
     const box=document.createElement("div"); g("edesc").before(box); g("edesc").style.display="none";
+    const descLabel=w.querySelector('label[for="edesc"]');if(descLabel)descLabel.hidden=true;
     if(g("edel"))g("edel").remove();
     if(g("emove"))g("emove").remove();
-    w.querySelectorAll("[data-progress]").forEach(b=>{if(![0,100].includes(+b.dataset.progress))b.remove();});
+    w.querySelectorAll("[data-progress]").forEach(b=>{if(!["unset","0","100"].includes(b.dataset.progress))b.remove();});
     const day=e.day, prev=addDays(day,-1), rates=[1,3,5,10,20];
     const fmt=v=>v==null?"—":Number(v).toFixed(2)+" $";
     const days=(v,t,r)=>v>0&&t>0?Math.max(0,Math.ceil(Math.log(t/v)/Math.log(1+r/100))):null;
@@ -394,16 +480,22 @@ function openEv(id, day, from) {
     }
     draw();
   }
-  w.querySelectorAll("[data-bi]").forEach(b => b.onchange = () => { const it = e.bundleItems[+b.dataset.bi]; if (it) { it.done = b.checked; if(it.done){it.completedAt=Date.now();if(it.startedAt||it.elapsedMs)it.actualMinutes=Math.max(1,Math.round(((it.elapsedMs||0)+(it.startedAt?it.completedAt-it.startedAt:0))/60000));delete it.startedAt;}else{delete it.completedAt;delete it.actualMinutes;delete it.elapsedMs;} e.progress = Math.round(e.bundleItems.filter(x=>x.done).length / e.bundleItems.length * 100 / 25)*25; progress=e.progress; save(); paint(); } });
+  w.querySelectorAll("[data-bi]").forEach(b => b.onchange = () => { const it = e.bundleItems[+b.dataset.bi]; if (it) { it.done = b.checked; if(it.done){it.completedAt=Date.now();if(it.startedAt||it.elapsedMs)it.actualMinutes=Math.max(1,Math.round(((it.elapsedMs||0)+(it.startedAt?it.completedAt-it.startedAt:0))/60000));delete it.startedAt;}else{delete it.completedAt;delete it.actualMinutes;delete it.elapsedMs;} e.progress = planChecklistProgress(e.bundleItems); progress=e.progress; save(); paint(); } });
   w.onclick = ev => { if (ev.target === w) w.remove(); };
   g("ecl").onclick = () => w.remove();
   if (g("emst")) g("emst").onclick = () => { w.remove(); if (S.run) { screen = "run"; render(); } else startRun(); };
-  w.querySelectorAll("[data-progress]").forEach(b => b.onclick = () => { progress = +b.dataset.progress; if (g("evhelp")) g("evhelp").style.display = progress === 0 ? "block" : "none"; paint(); });
-  const goalPhoto = () => { const url = String(S.daykGoalPhoto || ""); const el = g("evgoalphoto"); if (el) el.innerHTML = /^https:\/\/[^\s"'<>]+$/i.test(url) ? '<img alt="Моя цель" style="max-width:100%;max-height:180px;object-fit:contain;border-radius:10px" src="' + esc(url) + '">' : ""; };
-  goalPhoto();
-  if (g("evphoto")) g("evphoto").onclick = () => { const url = prompt("HTTPS-ссылка на своё фото цели. Пустое значение уберёт фото.", S.daykGoalPhoto || ""); if (url === null) return; if (url.trim() && !/^https:\/\/[^\s"'<>]+$/i.test(url.trim())) { toast("Нужна HTTPS-ссылка"); return; } S.daykGoalPhoto = url.trim(); save(); goalPhoto(); };
-  if (g("evtwo")) g("evtwo").onclick = () => { const t = String(g("et").value || e.title || "задача").trim(); toast("2 МИНУТЫ: начни «" + t.slice(0,45) + "» прямо сейчас"); g("evhelp").style.display = "none"; };
-  if (g("evlater")) g("evlater").onclick = () => { const next = addDays(e.day, 1); g("ed").value = next; g("evhelp").style.display = "none"; toast("Дата выбрана: " + next + ". Нажми ✅ для сохранения"); };
+  const closeProgress=()=>{if(g("evprogress"))g("evprogress").hidden=true;if(g("evstatus"))g("evstatus").setAttribute("aria-expanded","false");};
+  if(g("evstatus"))g("evstatus").onclick=()=>{
+    const show=g("evprogress").hidden;g("evprogress").hidden=!show;g("evstatus").setAttribute("aria-expanded",String(show));
+  };
+  w.addEventListener("click",ev=>{if(g("evprogress")&&!ev.target.closest("#evprogress")&&!ev.target.closest("#evstatus"))closeProgress();});
+  w.querySelectorAll("[data-progress]").forEach(b => b.onclick = () => {
+    progress=b.dataset.progress==="unset"?null:+b.dataset.progress;
+    if(g("evhelp"))g("evhelp").style.display=progress===0?"block":"none";
+    if(progress===0&&g("evreview"))g("evreview").open=true;
+    closeProgress();paint();
+  });
+  if (g("evlater")) g("evlater").onclick = () => { const next = addDays(e.day, 1); g("ed").value = next; g("evhelp").style.display = "none"; toast("Дата выбрана: " + next + ". Нажми Сохранить"); };
   g("enp").onclick = () => { np = !np; paint(); };
   w.querySelectorAll("[data-k]").forEach(b => b.onclick = () => { color = b.dataset.c; sph = b.dataset.k; paint(); });
   w.querySelectorAll("[data-r]").forEach(b => b.onclick = () => { rule = b.dataset.r; paint(); });
@@ -411,10 +503,10 @@ function openEv(id, day, from) {
     const f = hm2m(g("ef").value); if (f == null) return;
     const v=m2hm((f + +b.dataset.q) % 1440), el=g("eto"); if(el.options&&!Array.from(el.options).some(o=>o.value===v))el.add(new Option(v,v)); el.value=v;
   });
-  halfHourSelects(w,["ef","eto"]);
+  halfHourSelects(w,["ef","eto"],5);
   const durationSelect = g("evduration");
   const syncDuration = () => { const f=hm2m(g("ef").value), t=hm2m(g("eto").value); const n=f==null||t==null?0:((t-f+1440)%1440||1440); durationSelect.options[0].textContent=intervalLabel(n); durationSelect.value=""; };
-  durationSelect.onchange = () => { const f=hm2m(g("ef").value); if(f==null){syncDuration();return;} let n=Number(durationSelect.value); if(durationSelect.value==="custom"){const v=prompt("Длительность в минутах (кратно 30)","90"); if(v===null){syncDuration();return;} n=Number(v); } if(!Number.isInteger(n)||n<30||n>1440||n%30!==0){syncDuration();return;} const v=m2hm((f+n)%1440), el=g("eto"); if(!Array.from(el.options).some(o=>o.value===v))el.add(new Option(v,v)); el.value=v; syncDuration(); };
+  durationSelect.onchange = () => { const f=hm2m(g("ef").value); if(f==null){syncDuration();return;} let n=Number(durationSelect.value); if(durationSelect.value==="custom"){const v=prompt("Длительность в минутах (5–1440)","15"); if(v===null){syncDuration();return;} n=Number(v); } if(!Number.isInteger(n)||n<5||n>1440){syncDuration();return;} const v=m2hm((f+n)%1440), el=g("eto"); if(!Array.from(el.options).some(o=>o.value===v))el.add(new Option(v,v)); el.value=v; syncDuration(); };
   g("ef").addEventListener("change",syncDuration); g("eto").addEventListener("change",syncDuration); w.querySelectorAll("[data-q]").forEach(b=>b.addEventListener("click",syncDuration)); syncDuration();
   const scope = (q, one, all) => {                       // для повторяющегося дела: только это или все следующие
     const s = document.createElement("div"); s.className = "sheet";
@@ -435,13 +527,13 @@ function openEv(id, day, from) {
     else if (confirm("УДАЛИТЬ?")) one();
   };
   if (g("emove")) g("emove").onclick = () => {
-    const nd = addDays(e.day, 1), duration = Math.max(15, e.to - e.from);
+    const nd = addDays(e.day, 1), duration = Math.max(5, e.to - e.from);
     let from = e.from;
     const busy = T("plan").filter(x => x !== e && x.day === nd && !x.hiddenDuplicate);
     while (from + duration <= 1440 && busy.some(x => from < x.to && from + duration > x.from)) from += 15;
     if (from + duration > 1440) { toast("НЕТ СВОБОДНОГО ВРЕМЕНИ ЗАВТРА"); return; }
     // Для повторяющихся дел переносим только текущий экземпляр, не всю серию.
-    e.day = nd; e.from = from; e.to = from + duration; e.progress = 0;
+    e.day = nd; e.from = from; e.to = from + duration; if(e.progress===0)e.progress=null;
     save(); w.remove(); pday = nd; renderPlan();
   };
   g("eok").onclick = () => {
@@ -457,7 +549,19 @@ function openEv(id, day, from) {
       let pid=Number(g("ewpid").value);if(g("ewpid").value==="new"){const name=g("ewnew").value.trim();if(!name){g("ewnew").focus();return;}const old=T("work_places").find(p=>p.name.toLowerCase()===name.toLowerCase());pid=old?old.id:savePlace(name,0,"shift");}if(!getPlace(pid)){toast("ВЫБЕРИ КОМПАНИЮ");return;}
       const shift=workRow(planWork(nd,pid));shift.note=g("edesc").value.trim()||title;shift.t_from=m2hm(f);shift.t_to=m2hm(t%1440);shift.hours=ceilH((t-f)/60);calcEarn(shift);workPlanSync(shift);pday=nd;return done();
     }
-    const apply = x => { if(x.healthSleep)x.healthSleepEdited=true; x.detail = g("edesc").value.trim().slice(0,1000); x.title = title; x.from = f; x.to = t; x.color = color; x.sph = sph; x.nopomo = np; x.mb = mb; if (!x.actual) x.progress = progress; };
+    const apply = x => {
+      if(x.healthSleep)x.healthSleepEdited=true;
+      x.detail = g("edesc").value.trim().slice(0,1000);
+      x.title = title; x.from = f; x.to = t; x.color = color; x.sph = sph; x.nopomo = np; x.mb = mb;
+      if (!x.actual) x.progress = progress;
+      if(g("evchecklist")){const list=planChecklist(checklist);if(list.length)x.checklist=list;else delete x.checklist;}
+      if(g("evreason")){x.reason=g("evreason").value.trim().slice(0,200);const goal=g("evgoal").value;x.goalId=goal?((goalRows.find(y=>String(y.id)===goal)||{}).id??goal):null;}
+      if(g("evreview")){const item={energy:g("evenergy").value,interest:g("evinterest").value===""?null:Number(g("evinterest").value),repeat:g("evrepeat").value,note:g("evreviewnote").value.trim().slice(0,500)};
+        if(item.energy!==""||item.interest!==null||item.repeat!==""||item.note!=="")x.actionReview=item;else delete x.actionReview;
+        if(e.reviewMode)x.reviewMode=true;
+      }
+      if(g("evreminder")){const mode=g("evreminder").value;if(mode==="auto")delete x.reminder;else x.reminder=mode==="on";}
+    };
     pday = nd;
     if (!r0) {                                           // обычное дело (или становится повторяющимся)
       apply(e); e.day = nd;
