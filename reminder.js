@@ -9,6 +9,7 @@ const DayKReminder = (() => {
   const localDay = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
   const checkItems = e => [e.bundleItems, e.checklist].filter(a => Array.isArray(a)).flat();
   const hasUnchecked = e => checkItems(e).some(i => !i.done && !i.checked);
+  const needsEditor = e => hasUnchecked(e) || !!e.reviewMode;
   const eligible = e => {
     if (!e || e.actual || e.work || e.shopBooking || e.healthSleep || e.hiddenDuplicate ||
         e.mb || e.progress === 100 || e.progress === 0 || e.reminder === false ||
@@ -19,7 +20,7 @@ const DayKReminder = (() => {
     if (e.reminder === true) return true;
     // Automatic mode avoids passive/routine/repeating entries and old generated workload.
     return !e.rep && !e.daykHourly && !e.daykAutoFill && e.discoverIndex == null &&
-      !/^(?:блоги\b|блог[аи]?\s+\d+\/|scalp\b|сон\b|sleep\b|отдых\b|📝\s*сон\b)/i.test(String(e.title || "").trim());
+      !/^(?:(?:блоги|сон|отдых|📝\s*сон)(?:\s|$|[·:])|блог[аи]?\s+\d+\/|scalp\b|sleep\b)/i.test(String(e.title || "").trim());
   };
   function due(events, now, state) {
     const day = localDay(now), ms = now.getTime(), minute = now.getHours()*60+now.getMinutes();
@@ -75,7 +76,7 @@ const DayKReminder = (() => {
     }
     put(key,{dismissed:true},now+SNOOZE_MS);
     close();
-    if (kind === "open" || (kind === "done" && hasUnchecked(entry))) {
+    if (kind === "open" || (kind === "done" && needsEditor(entry))) {
       openTask(entry);
     } else if (kind === "done") {
       // Only a deliberate tap can mark the existing calendar row done. No date or title changes.
@@ -117,10 +118,10 @@ const DayKReminder = (() => {
     const mins=entry.to-entry.from;
     const time=typeof m2hm==="function"?m2hm(entry.from):"";
     el.querySelector("#dayk-reminder-time").textContent="ПОРА НАЧАТЬ · "+time+" · "+mins+" мин";
-    if (hasUnchecked(entry)) {
+    if (needsEditor(entry)) {
       el.querySelector('[data-r="done"]').remove();
       el.querySelector('[data-r="open"]').classList.add("dkr-primary");
-      el.querySelector(".dkr-note").textContent="Отметь пункты в самой задаче.";
+      el.querySelector(".dkr-note").textContent=entry.reviewMode?"Отметь результат в календаре.":"Отметь пункты в самой задаче.";
     }
     el.querySelectorAll("button[data-r]").forEach(b=>b.onclick=()=>action(b.dataset.r));
     el.addEventListener("keydown",ev=>{
